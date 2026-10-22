@@ -4,7 +4,7 @@ The upstream baseline is the annotated official tag `v24.22.1`, peeled to
 `ce7aaf1cee78b8cf0ce17364260535c418d3ed26`. The patch is specific to this
 release. `manage.py apply` checks both the source commit and patch SHA256,
 and recognizes an already applied patch.
-The ordered patch set has four separately hashed layers:
+The ordered patch set has five separately hashed layers:
 
 | Layer | Scope | Required validation after changes |
 |---|---|---|
@@ -12,6 +12,7 @@ The ordered patch set has four separately hashed layers:
 | `node-npm-ohos-24.22.1.patch` | npm bins, installer and integration test | Repackage and run npm/npx integration |
 | `node-v8-arm-float-abi-24.22.1.patch` | ARM V8 generated-code ABI | Rebuild and execute ARMv7 |
 | `node-test-ohos-24.22.1.patch` | Test environment and HDC transport | Rerun affected tests and transport controls |
+| `node-test-tty-ohos-24.22.1.patch` | Test terminal flags, initial state and outer PTY echo | Rebuild test helpers and run pseudo-TTY tests |
 
 The canonical prepared tree includes all layers. Independent build trees need
 the ARM V8 layer only for ARMv7. Production binary, npm and test identities are

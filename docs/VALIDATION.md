@@ -64,7 +64,8 @@ python3 scripts/test-qemu.py --arch arm64 upstream --jobs 4 \
 
 ARM64 runs the complete upstream default selection. The ARMv7 and x86_64
 TCG systems run the explicit 96-test selection in `tests/architecture-tests.txt`
-and the complete native suites. This exercises architecture-sensitive math,
+and the complete native suites. All three architectures also run the complete
+`pseudo-tty` suite with the SDK-built terminal helper. This exercises architecture-sensitive math,
 crypto, time64, files, processes, networking/TLS/HTTP2, ICU, ESM/TypeScript,
 V8 snapshots, WebAssembly, workers, SQLite, npm and the OHOS configuration.
 The default x86_64 attempt was intentionally interrupted after 20 passing
@@ -89,7 +90,10 @@ target exit status and deploys target-side auxiliary executables. Test results
 from another Node binary or an older patch do not establish current coverage.
 
 The runner uses `TERM=xterm-256color` and excludes inherited IDE Node settings
-from the test environment. An inherited `TERM=dumb` reproduces eight REPL
+from the test environment. Each test run has its own temporary root and
+`NODE_COMMON_PORT` base. The outer host PTY disables duplicate echo, and the
+guest starts with the same ONLCR setting as the upstream local PTY helper.
+The `stty` helper reads the real kernel terminal flags. An inherited `TERM=dumb` reproduces eight REPL
 failures even on the unmodified macOS host Node; the saved host control and
 successful OHOS rechecks distinguish that environment issue from runtime code.
 The loopback c-ares reverse check requires `/etc/hosts`, which these images

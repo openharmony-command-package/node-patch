@@ -3,7 +3,7 @@
 [English](README.md) | 简体中文
 
 以官方 **Node.js v24.22.1 LTS（Krypton）** 为基线，构建 OpenHarmony 的
-ARM64、ARMv7 和 x86_64 三架构发行包。该版本在 2026-10-22 经官方发布索引确认为
+ARM64、ARMv7 和 x86_64 三架构发行包。该版本在 2026-10-23 经官方页面确认为
 最新 LTS。源码提交、补丁 SHA256、SDK 和 QEMU 镜像均固定在 [manifest.json](manifest.json)。
 
 | 发行包 | Node 架构 | 系统平台 |

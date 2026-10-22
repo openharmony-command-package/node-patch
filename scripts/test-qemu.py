@@ -114,6 +114,10 @@ echo OHOS_CXX20_SMOKE_PASSED
 ''', timeout=240), end='')
     signed_hashes = qemu.shell(c, f'sha256sum {shlex.quote(GUEST + "/install/" + name + "/bin/node")} '
                                f'{shlex.quote(GUEST + "/install/" + name + "/lib/libc++_shared.so")}')
+    tty_helper = {'patch_sha256': manage.digest(manage.TTY_TEST_PATCH),
+                  'source_sha256': manage.digest(source / 'tools/ohos/stty.c'),
+                  'signed_sha256': qemu.shell(c, f'sha256sum {GUEST}/test-bin/stty').split()[0]}
+    manage.write_json(work / 'tty-helper.json', tty_helper)
     info = json.loads((prefix / 'BUILD-INFO.json').read_text())
     manage.write_json(work / 'provision.json', {
         'arch': a.arch, 'guest_prefix': GUEST + '/install/' + name,
@@ -123,8 +127,31 @@ echo OHOS_CXX20_SMOKE_PASSED
         'corepack_smoke_sha256': manage.digest(ROOT / 'tests/corepack-smoke.js'),
         'signer_sha256': manage.digest(a.signer.resolve()), 'qemu': state,
         'signed_guest_hashes': signed_hashes,
+        'tty_helper': tty_helper,
         'provisioned_at': datetime.now(timezone.utc).isoformat(),
     })
+
+
+def refresh_tty(a):
+    c, _ = connection(a.arch)
+    source = source_for(a)
+    sdk = manage.sdk_root(a.sdk)
+    work = ROOT / '.work/qemu-support' / a.arch
+    output = work / 'stty'
+    wrapper = source / 'out/ohos-toolchain/ohos-clang-wrapper.sh'
+    subprocess.run([str(wrapper), 'c', a.arch, str(source / 'tools/ohos/stty.c'),
+                    '-O2', '-o', str(output)],
+                   env=dict(os.environ, OHOS_NATIVE_SDK=str(sdk)), check=True)
+    qemu.hdc(c, 'file', 'send', output, GUEST + '/test-bin/stty.next')
+    print(qemu.shell(c, f'''set -e
+chmod 755 {GUEST}/test-bin/stty.next
+{GUEST}/test-bin/binary-sign-tool sign -inFile {GUEST}/test-bin/stty.next -outFile {GUEST}/test-bin/stty.next -selfSign 1
+mv -f {GUEST}/test-bin/stty.next {GUEST}/test-bin/stty
+'''), end='')
+    record = {'patch_sha256': manage.digest(manage.TTY_TEST_PATCH),
+              'source_sha256': manage.digest(source / 'tools/ohos/stty.c'),
+              'signed_sha256': qemu.shell(c, f'sha256sum {GUEST}/test-bin/stty').split()[0]}
+    manage.write_json(work / 'tty-helper.json', record)
 
 
 def smoke(a):
@@ -283,6 +310,19 @@ mkdir -p /tmp/node-test
 def upstream(a):
     source = source_for(a)
     env = clean_test_environment(json.loads((ROOT / '.work/qemu-support' / a.arch / 'test-environment.json').read_text()))
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+', a.run_id):
+        raise SystemExit('run-id must contain only letters, digits, dots, underscores or hyphens')
+    env['NODE_TEST_DIR'] = f'/tmp/node-test/{a.arch}-{a.run_id}'
+    env['NODE_COMMON_PORT'] = str(20000 + int(hashlib.sha256(a.run_id.encode()).hexdigest()[:4], 16) % 1000 * 16)
+    env['NODE_TEST_REMOTE_PTY'] = '1'
+    c, _ = connection(a.arch)
+    qemu.shell(c, 'mkdir -p ' + shlex.quote(env['NODE_TEST_DIR']))
+    stty_hash = qemu.shell(c, f'sha256sum {GUEST}/test-bin/stty').split()[0]
+    helper_path = ROOT / '.work/qemu-support' / a.arch / 'tty-helper.json'
+    helper = json.loads(helper_path.read_text()) if helper_path.exists() else {}
+    helper_verified = (helper.get('signed_sha256') == stty_hash and
+                       helper.get('patch_sha256') == manage.digest(manage.TTY_TEST_PATCH) and
+                       helper.get('source_sha256') == manage.digest(source / 'tools/ohos/stty.c'))
     log = ROOT / '.work/logs' / f'upstream-{a.arch}-{a.run_id}.log'
     argv = [sys.executable, 'tools/test.py', '--mode=release', '--system=openharmony',
             '--arch=' + a.arch, '--shell=tools/ohos/node-test-wrapper.py',
@@ -315,6 +355,10 @@ def upstream(a):
               'selection': selection or ['upstream-default'], 'run_id': a.run_id,
               'selection_file_sha256': manage.digest(a.selection_file) if a.selection_file else None,
               'terminal': env['TERM'],
+              'test_directory': env['NODE_TEST_DIR'], 'test_port': env['NODE_COMMON_PORT'],
+              'tty_test_patch_sha256': manage.digest(manage.TTY_TEST_PATCH),
+              'signed_stty_sha256': stty_hash,
+              'tty_helper_verified': helper_verified,
               'registered': expected, 'completed': len(entries),
               'passed': len(entries) - len(failures) - len(flaky) - len(skipped),
               'skipped': len(skipped), 'unexpected_failures': failures,
@@ -342,6 +386,8 @@ def main():
     provision_parser = sub.add_parser('provision')
     provision_parser.add_argument('--sdk', default=os.environ.get('OHOS_NATIVE_SDK'))
     provision_parser.add_argument('--signer', type=Path, required=True)
+    tty_parser = sub.add_parser('refresh-tty')
+    tty_parser.add_argument('--sdk', default=os.environ.get('OHOS_NATIVE_SDK'))
     smoke_parser = sub.add_parser('smoke')
     smoke_parser.add_argument('--timeout', type=int, default=600)
     sub.add_parser('deploy-source')
@@ -353,7 +399,7 @@ def main():
     upstream_parser.add_argument('suites', nargs='*')
     a = p.parse_args()
     manage.check_patch()
-    {'provision': provision, 'smoke': smoke, 'deploy-source': deploy_source,
+    {'provision': provision, 'refresh-tty': refresh_tty, 'smoke': smoke, 'deploy-source': deploy_source,
      'upstream': upstream}[a.command](a)
 
 

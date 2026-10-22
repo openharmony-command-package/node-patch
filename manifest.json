@@ -6,11 +6,12 @@
     "version": "24.22.1",
     "lts": "Krypton",
     "commit": "ce7aaf1cee78b8cf0ce17364260535c418d3ed26",
-    "checked_at": "2026-10-22",
+    "checked_at": "2026-10-23",
     "source_archive": {
       "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1.tar.xz",
       "sha256": "4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231"
-    }
+    },
+    "verified_release_page": "https://nodejs.org/en/download"
   },
   "patch": {
     "filename": "node-ohos-24.22.1.patch",
@@ -89,5 +90,10 @@
     "filename": "node-test-ohos-24.22.1.patch",
     "sha256": "cb52c0e2c22654d205fb3ed19e809c56338597c779d7411b880f7e34f7eb2b26",
     "scope": "OHOS test environment prerequisites and HDC pre-submission reconnect; no production binary changes"
+  },
+  "tty_test_patch": {
+    "filename": "node-test-tty-ohos-24.22.1.patch",
+    "sha256": "dc6aa54662959d29b326edd23434edea7b5f05fd1dd9da68a19e95b499a177f6",
+    "scope": "test-only terminal flag helper, initial ONLCR parity and isolation of outer remote PTY echo; no production binary changes"
   }
 }

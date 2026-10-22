@@ -41,6 +41,7 @@ def main():
     p.add_argument('--default-run', default='validated-default')
     p.add_argument('--architecture-run', default='architecture-r1')
     p.add_argument('--native-run', default='native-r1')
+    p.add_argument('--tty-run', default='tty-r1')
     a = p.parse_args()
     manage.check_patch()
     reproduction = report('source-reproduction.json')
@@ -48,7 +49,8 @@ def main():
         raise SystemExit('source reproduction used another upstream version')
     for key, patch in [('npm_patch_sha256', manage.NPM_PATCH),
                        ('arm_abi_patch_sha256', manage.ARM_ABI_PATCH),
-                       ('test_patch_sha256', manage.TEST_PATCH)]:
+                       ('test_patch_sha256', manage.TEST_PATCH),
+                       ('tty_test_patch_sha256', manage.TTY_TEST_PATCH)]:
         if reproduction.get(key) != manage.digest(patch):
             raise SystemExit('source reproduction used another overlay: ' + key)
     results = []
@@ -71,6 +73,8 @@ def main():
             raise SystemExit('archive contains another ARM ABI patch')
         if embedded.get('test_patch_sha256') != manage.digest(manage.TEST_PATCH):
             raise SystemExit('archive contains another test patch')
+        if embedded.get('tty_test_patch_sha256') != manage.digest(manage.TTY_TEST_PATCH):
+            raise SystemExit('archive contains another TTY test patch')
         if node_hash != metadata['node_sha256'] or node_hash != embedded['node_sha256']:
             raise SystemExit('archive Node binary identity mismatch')
         source = report(f'addons-build-{arch}.json')
@@ -88,6 +92,7 @@ def main():
         run_id = a.default_run if arch == 'arm64' else a.architecture_run
         default = report(f'upstream-{arch}-{run_id}.json')
         native = report(f'upstream-{arch}-{a.native_run}.json')
+        tty = report(f'upstream-{arch}-{a.tty_run}.json')
         if arch == 'arm64':
             if default['selection'] != ['upstream-default'] or default['registered'] < 5000:
                 raise SystemExit('ARM64 requires the complete upstream default suite')
@@ -98,14 +103,18 @@ def main():
                 raise SystemExit('architecture regression selection mismatch: ' + arch)
         if native['selection'] != ['addons', 'js-native-api', 'node-api', 'sqlite']:
             raise SystemExit('incomplete native suite selection: ' + arch)
-        for value in [smoke, default, native]:
+        if tty['selection'] != ['pseudo-tty'] or not tty.get('tty_helper_verified'):
+            raise SystemExit('incomplete or mismatched TTY verification: ' + arch)
+        if tty.get('tty_test_patch_sha256') != manage.digest(manage.TTY_TEST_PATCH):
+            raise SystemExit('TTY suite used another test helper patch: ' + arch)
+        for value in [smoke, default, native, tty]:
             if value['node_sha256'] != node_hash:
                 raise SystemExit('tests exercised another runtime binary: ' + arch)
             if value.get('npm_patch_sha256') != manage.digest(manage.NPM_PATCH):
                 raise SystemExit('tests exercised another npm patch: ' + arch)
             if value.get('arm_abi_patch_sha256') != manage.arm_abi_hash(arch):
                 raise SystemExit('tests exercised another ARM ABI patch: ' + arch)
-        for value in [default, native]:
+        for value in [default, native, tty]:
             if value['registered'] < 1 or value['registered'] != value['completed']:
                 raise SystemExit('incomplete upstream test execution: ' + arch)
             if value['unexpected_failures'] or value['exit_code'] != 0:
@@ -132,6 +141,7 @@ def main():
             'regression_validation_mode': default.get('validation_mode', 'single complete run'),
             'initial_regression_failures': default.get('initial_unexpected_failures', []),
             'upstream_native': {key: native[key] for key in ['registered', 'passed', 'skipped', 'upstream_flaky_failures']},
+            'upstream_tty': {key: tty[key] for key in ['registered', 'passed', 'skipped', 'upstream_flaky_failures']},
             'qemu_profile': smoke['qemu']['profile'],
         })
     summary = {'status': 'passed', 'node': manage.LOCK['node'],
@@ -139,6 +149,7 @@ def main():
                'npm_patch_sha256': manage.digest(manage.NPM_PATCH),
                'arm_abi_patch_sha256': manage.digest(manage.ARM_ABI_PATCH),
                'test_patch_sha256': manage.digest(manage.TEST_PATCH),
+               'tty_test_patch_sha256': manage.digest(manage.TTY_TEST_PATCH),
                'verified_at': datetime.now(timezone.utc).isoformat(),
                'scope': 'full-system OHOS QEMU; physical devices and application sandboxes not certified'}
     path = manage.ROOT / 'docs/test-results/summary.json'

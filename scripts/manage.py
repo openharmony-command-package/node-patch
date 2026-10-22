@@ -20,6 +20,7 @@ PATCH = ROOT / 'patch' / LOCK['patch']['filename']
 NPM_PATCH = ROOT / 'patch' / LOCK['npm_patch']['filename'] if LOCK.get('npm_patch') else None
 ARM_ABI_PATCH = ROOT / 'patch' / LOCK['arm_abi_patch']['filename'] if LOCK.get('arm_abi_patch') else None
 TEST_PATCH = ROOT / 'patch' / LOCK['test_patch']['filename'] if LOCK.get('test_patch') else None
+TTY_TEST_PATCH = ROOT / 'patch' / LOCK['tty_test_patch']['filename'] if LOCK.get('tty_test_patch') else None
 TARGETS = {t['arch']: t for t in LOCK['targets']}
 ALIASES = {'aarch64': 'arm64', 'armv7': 'arm', 'armv7a': 'arm',
            'x86_64': 'x64', **{t['name']: t['arch'] for t in LOCK['targets']}}
@@ -61,6 +62,8 @@ def check_patch():
         raise SystemExit('ARM ABI patch differs from manifest')
     if TEST_PATCH and digest(TEST_PATCH) != LOCK['test_patch']['sha256']:
         raise SystemExit('test patch differs from manifest')
+    if TTY_TEST_PATCH and digest(TTY_TEST_PATCH) != LOCK['tty_test_patch']['sha256']:
+        raise SystemExit('TTY test patch differs from manifest')
 
 
 def apply_file(source, patch):
@@ -89,14 +92,17 @@ def arm_abi_hash(arch):
 def apply_tests(source):
     if TEST_PATCH:
         apply_file(source, TEST_PATCH)
+    if TTY_TEST_PATCH:
+        apply_file(source, TTY_TEST_PATCH)
 
 
 def remove_test_overlay(source):
-    # Only this layer overlaps the core patch. Leave the disjoint npm and ARM
+    # Only test layers overlap the core patch. Leave the disjoint npm and ARM
     # layers in place so repeated preparation does not retouch V8 headers.
-    if TEST_PATCH and subprocess.run(['git', 'apply', '--reverse', '--check', str(TEST_PATCH)],
+    for patch in [TTY_TEST_PATCH, TEST_PATCH]:
+        if patch and subprocess.run(['git', 'apply', '--reverse', '--check', str(patch)],
                                      cwd=source, capture_output=True).returncode == 0:
-        run(['git', 'apply', '--reverse', TEST_PATCH], cwd=source)
+            run(['git', 'apply', '--reverse', patch], cwd=source)
 
 
 def apply(source):
@@ -144,6 +150,8 @@ def sdk_root(value):
             metadata = p / 'oh-uni-package.json'
             if not metadata.is_file() or json.loads(metadata.read_text()).get('version') != LOCK['sdk']['version']:
                 raise SystemExit('this manifest requires native SDK ' + LOCK['sdk']['version'])
+            if digest(metadata) != LOCK['sdk']['metadata_sha256']:
+                raise SystemExit('native SDK metadata differs from the pinned manifest')
             return p
     raise SystemExit('not an OHOS native SDK: ' + str(sdk))
 
@@ -276,12 +284,16 @@ def inspect(prefix, arch):
         raise SystemExit('distribution ARM ABI patch identity mismatch')
     if TEST_PATCH and info.get('test_patch_sha256') != digest(TEST_PATCH):
         raise SystemExit('distribution test patch identity mismatch')
+    if TTY_TEST_PATCH and info.get('tty_test_patch_sha256') != digest(TTY_TEST_PATCH):
+        raise SystemExit('distribution TTY test patch identity mismatch')
     for entry in ['npm-cli.js', 'npx-cli.js']:
         first = (prefix / 'lib/node_modules/npm/bin' / entry).read_bytes().splitlines()[0]
         if first != b'#!/system/bin/env node':
             raise SystemExit('npm entry point does not use the OHOS interpreter')
     if info.get('npm_bin_fix_sha256') != digest(prefix / 'lib/node_modules/npm/node_modules/bin-links/lib/fix-bin.js'):
         raise SystemExit('npm bin-link implementation hash mismatch')
+    if info.get('packaging_script_sha256') != digest(Path(__file__)):
+        raise SystemExit('distribution was created by another packaging script revision')
     corepack = prefix / 'lib/node_modules/corepack'
     if info.get('corepack_version') != '0.36.0':
         raise SystemExit('incorrect Corepack release')
@@ -335,6 +347,7 @@ def package_one(a, arch, source, sdk):
         'npm_patch_sha256': digest(NPM_PATCH) if NPM_PATCH else None,
         'arm_abi_patch_sha256': arm_abi_hash(arch),
         'test_patch_sha256': digest(TEST_PATCH) if TEST_PATCH else None,
+        'tty_test_patch_sha256': digest(TTY_TEST_PATCH) if TTY_TEST_PATCH else None,
         'node_sha256': digest(prefix / 'bin/node'),
         'runtime_sha256': digest(prefix / 'lib/libc++_shared.so'),
         'config_sha256': digest(prefix / 'include/node/config.gypi'),

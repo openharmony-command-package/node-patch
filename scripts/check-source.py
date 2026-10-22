@@ -20,7 +20,7 @@ manage.apply(a.reproduction)
 manage.apply(a.reproduction)
 paths = set()
 for name in ['source-paths.txt', 'npm-source-paths.txt',
-             'arm-abi-source-paths.txt', 'test-source-paths.txt']:
+             'arm-abi-source-paths.txt', 'test-source-paths.txt', 'tty-source-paths.txt']:
     paths.update((manage.ROOT / 'patch' / name).read_text().splitlines())
 for name in sorted(paths):
     actual = a.source / name
@@ -36,6 +36,7 @@ value = {'status': 'passed', 'upstream_commit': manage.LOCK['node']['commit'],
          'npm_patch_sha256': manage.digest(manage.NPM_PATCH),
          'arm_abi_patch_sha256': manage.digest(manage.ARM_ABI_PATCH),
          'test_patch_sha256': manage.digest(manage.TEST_PATCH),
+         'tty_test_patch_sha256': manage.digest(manage.TTY_TEST_PATCH),
          'matched_files': len(paths), 'idempotent': True}
 manage.write_json(manage.ROOT / 'docs/test-results/source-reproduction.json', value)
 print(json.dumps(value, indent=2))

@@ -1,0 +1,2 @@
+tools/ohos/stty.c
+tools/ohos/node-test-wrapper.py

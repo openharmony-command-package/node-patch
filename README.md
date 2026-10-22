@@ -5,7 +5,7 @@ English | [简体中文](README.zh-CN.md)
 Build **Node.js v24.22.1 LTS (Krypton)** for OpenHarmony ARM64, ARMv7 and
 x86_64. The official release tag, source commit, SDK version and QEMU images
 are pinned in [manifest.json](manifest.json). v24.22.1 was the latest LTS on
-2026-10-22, checked against the [official release index](https://nodejs.org/dist/index.json).
+2026-10-23, checked against the [official download page](https://nodejs.org/en/download).
 
 | Distribution | `process.arch` | OHOS loader |
 |---|---|---|

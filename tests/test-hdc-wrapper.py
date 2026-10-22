@@ -18,6 +18,7 @@ counter=Path(os.environ['HDC_COUNTER'])
 count=int(counter.read_text())+1 if counter.exists() else 1
 counter.write_text(str(count))
 mode=os.environ['HDC_TEST_MODE']
+assert 'NODE_TEST_REMOTE_PTY=' not in sys.argv[-1]
 if mode=='reconnect' and count==1:
  print('Connect server failed')
  sys.exit(1)
@@ -38,6 +39,7 @@ print('stdout'+out+'stderr'+end+('7' if mode=='nonzero' else '0'),end='')
                                  '-e', 'process.exit(0)'], capture_output=True, text=True,
                                 env=dict(os.environ, OHOS_HDC=str(fake),
                                          HDC_COUNTER=str(counter), HDC_TEST_MODE=mode,
+                                         NODE_TEST_REMOTE_PTY='1',
                                          OHOS_HOST_ROOT=str(source)))
         assert result.returncode == status, (mode, result)
         assert int(counter.read_text()) == attempts, (mode, counter.read_text())
