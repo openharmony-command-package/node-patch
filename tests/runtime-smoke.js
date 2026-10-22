@@ -122,8 +122,32 @@ async function main() {
     assert.equal(db.prepare('SELECT value FROM example').get().value, 42);
     db.close();
   });
-  await check('DNS and TCP loopback', async () => {
+  await check('DNS lookup, c-ares resolution and TCP loopback', async () => {
     assert.ok((await dns.lookup('localhost')).address);
+    const dnsServer = dgram.createSocket('udp4');
+    dnsServer.on('message', (query, peer) => {
+      let end = 12;
+      while (query[end] !== 0) end += query[end] + 1;
+      end += 5; // Root label, question type and class.
+      const header = Buffer.alloc(12);
+      header.writeUInt16BE(query.readUInt16BE(0), 0);
+      header.writeUInt16BE(0x8180, 2);
+      header.writeUInt16BE(1, 4);
+      header.writeUInt16BE(1, 6);
+      const answer = Buffer.from('c00c000100010000003c00047f00002a', 'hex');
+      dnsServer.send(Buffer.concat([header, query.subarray(12, end), answer]),
+                     peer.port, peer.address);
+    });
+    dnsServer.bind(0, '127.0.0.1');
+    await once(dnsServer, 'listening');
+    const resolver = new dns.Resolver({ timeout: 5000, tries: 1 });
+    resolver.setServers([`127.0.0.1:${dnsServer.address().port}`]);
+    try {
+      assert.deepEqual(await resolver.resolve4('node-ohos.invalid'), ['127.0.0.42']);
+    } finally {
+      resolver.cancel();
+      await new Promise(resolve => dnsServer.close(resolve));
+    }
     const server = net.createServer(socket => socket.pipe(socket));
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');

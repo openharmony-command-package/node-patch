@@ -1,6 +1,8 @@
 # OHOS validation
 
-The machine-readable reports under `test-results/` identify the exact Node
+The final archive checksums and package smoke reports are stored beside the
+archives and in this patch repository, rather than embedded in their own
+archives. The machine-readable reports under `test-results/` identify the exact Node
 source, patch, binary and system image. A successful compilation alone is not
 runtime certification. Only checks with saved successful reports count as
 completed.
@@ -13,6 +15,9 @@ full ICU and time zones, ESM, TypeScript, VM, WebAssembly, JIT arithmetic,
 workers/Atomics, a target-built N-API addon, SQLite, DNS, TCP, UDP, HTTP/fetch
 and HTTPS/TLS. The runner additionally exercises npm/npx versions, offline
 package packing and installation, executable shims and lifecycle scripts.
+Corepack checks its version, enables/disables all six npm/pnpm/yarn shims in
+a temporary directory and directly executes them with an empty cache and
+networking disabled. Package managers downloaded by Corepack are not bundled.
 
 These run inside checksum-pinned full OHOS systems. ARM64 uses HVF on this
 macOS ARM64 host; ARMv7 and x86_64 use TCG. Each instance has private disks,
@@ -57,10 +62,39 @@ python3 scripts/test-qemu.py --arch arm64 upstream --jobs 4 \
   --run-id native-r1 addons js-native-api node-api sqlite
 ```
 
+ARM64 runs the complete upstream default selection. The ARMv7 and x86_64
+TCG systems run the explicit 96-test selection in `tests/architecture-tests.txt`
+and the complete native suites. This exercises architecture-sensitive math,
+crypto, time64, files, processes, networking/TLS/HTTP2, ICU, ESM/TypeScript,
+V8 snapshots, WebAssembly, workers, SQLite, npm and the OHOS configuration.
+The default x86_64 attempt was intentionally interrupted after 20 passing
+cases; its partial report is retained and does not count as release coverage.
+
+```sh
+python3 scripts/test-qemu.py --arch x64 upstream --jobs 4 --timeout 600 \
+  --run-id architecture-r1 --selection-file tests/architecture-tests.txt
+```
+
+`reconcile-tests.py` can combine a complete baseline with explicit rechecks
+of failed/edited tests when only test-environment corrections are needed. It
+preserves the original failure list, hashes both evidence reports/logs, checks
+all variants, and requires the same runtime binary and production patch.
+It never treats a partial baseline as complete coverage. Unedited TAP and
+package logs are saved under `test-results/logs/` as deterministic gzip files;
+`LOGS.json` records compressed and uncompressed SHA256 values.
+
 For a custom build source use the global `--build-source /absolute/path`
 option before the subcommand. The runner saves unedited test logs, preserves
 target exit status and deploys target-side auxiliary executables. Test results
 from another Node binary or an older patch do not establish current coverage.
+
+The runner uses `TERM=xterm-256color` and excludes inherited IDE Node settings
+from the test environment. An inherited `TERM=dumb` reproduces eight REPL
+failures even on the unmodified macOS host Node; the saved host control and
+successful OHOS rechecks distinguish that environment issue from runtime code.
+The loopback c-ares reverse check requires `/etc/hosts`, which these images
+omit. It is skipped only when that OHOS prerequisite is absent. The directory
+permission-denial test skips root, which legitimately bypasses those permissions.
 
 These QEMU checks cover the native/POSIX runtime. They do not replace physical
 device, application sandbox or device-specific signing policy validation.

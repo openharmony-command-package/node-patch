@@ -13,7 +13,7 @@ are pinned in [manifest.json](manifest.json). v24.22.1 was the latest LTS on
 | `node-v24.22.1-openharmony-armv7a.tar.gz` | `arm` | `/lib/ld-musl-arm.so.1` |
 | `node-v24.22.1-openharmony-x86_64.tar.gz` | `x64` | `/lib/ld-musl-x86_64.so.1` |
 
-Each archive contains Node, npm 11.19.1, npx, development headers, target
+Each archive contains Node, npm 11.19.1, npx, Corepack 0.36.0, development headers, target
 `config.gypi`, the matching SDK C++ runtime, upstream licenses, build identity
 and this reusable port. `process.platform` reports `openharmony`. ICU, OpenSSL,
 SQLite, inspector, workers, WebAssembly and TypeScript stripping keep the LTS
@@ -21,7 +21,8 @@ defaults. Cross compilation follows upstream's default of omitting the Node
 startup snapshot/code cache; V8 snapshots remain enabled.
 The ordered patches cover the core port, npm portability, ARM V8 floating-point
 ABI selection and test environment integration. Entry points and newly installed
-package bins use OHOS's `/system/bin/env`.
+package bins use OHOS's `/system/bin/env`. Packaging also normalizes the
+Corepack shims that `corepack enable` later links into PATH.
 
 ## Install on OHOS
 

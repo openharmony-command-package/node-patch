@@ -73,7 +73,8 @@ def main():
         raise SystemExit('reconciliation left failures or changed the test plan')
     value = {
         **recheck, 'status': 'passed', 'run_id': a.run_id,
-        'selection': ['upstream-default'],
+        'selection': baseline['selection'],
+        'selection_file_sha256': baseline.get('selection_file_sha256'),
         'validation_mode': 'complete baseline plus explicit targeted rechecks',
         'registered': len(initial), 'completed': len(final),
         'passed': counts['passed'], 'skipped': counts['skipped'],

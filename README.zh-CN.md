@@ -12,12 +12,13 @@ ARM64、ARMv7 和 x86_64 三架构发行包。该版本在 2026-10-22 经官方�
 | `node-v24.22.1-openharmony-armv7a.tar.gz` | `arm` | `openharmony` |
 | `node-v24.22.1-openharmony-x86_64.tar.gz` | `x64` | `openharmony` |
 
-每个归档包含 `node`、npm 11.19.1、npx、开发头文件、对应架构的 `config.gypi`、
+每个归档包含 `node`、npm 11.19.1、npx、Corepack 0.36.0、开发头文件、目标 `config.gypi`、
 匹配的 SDK C++ 运行库、许可证、构建信息和可复用的补丁/脚本。保留 ICU、OpenSSL、
 SQLite、inspector、工作线程、WebAssembly 和 TypeScript 类型擦除等 LTS 默认功能。
 遵循上游交叉编译默认行为，不嵌入 Node 启动快照和代码缓存；V8 快照保持启用。
 补丁按顺序覆盖核心移植、npm 适配、ARM V8 浮点 ABI 选择及测试环境适配。
-npm/npx 入口及安装后命令使用 OHOS 实际提供的 `/system/bin/env`，可直接执行。
+npm/npx 入口、安装后命令以及 Corepack 后续启用的入口均使用 OHOS 的
+`/system/bin/env`，可直接执行。
 
 ## 在设备上使用
 

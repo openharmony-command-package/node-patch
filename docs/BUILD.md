@@ -61,7 +61,9 @@ python3 scripts/manage.py build --sdk /absolute/path/to/native --targets armv7a 
 
 The normal build runs `make` with all upstream default features, then uses
 the upstream `tools/install.py` for the distribution layout, including npm,
-npx and headers. Packaging removes debug information, includes the runtime
+npx, Corepack and headers. Packaging normalizes all shipped Corepack entry
+points, including those linked later by `corepack enable`. It removes debug
+information, includes the runtime
 and licenses, and records hashes in `BUILD-INFO.json`. ARM ELF class, machine,
 soft-float PCS, runpath and required distribution files are inspected.
 

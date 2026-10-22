@@ -91,18 +91,21 @@ def apply_tests(source):
         apply_file(source, TEST_PATCH)
 
 
+def remove_test_overlay(source):
+    # Only this layer overlaps the core patch. Leave the disjoint npm and ARM
+    # layers in place so repeated preparation does not retouch V8 headers.
+    if TEST_PATCH and subprocess.run(['git', 'apply', '--reverse', '--check', str(TEST_PATCH)],
+                                     cwd=source, capture_output=True).returncode == 0:
+        run(['git', 'apply', '--reverse', TEST_PATCH], cwd=source)
+
+
 def apply(source):
     check_patch()
     head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source,
                                    text=True).strip()
     if head != LOCK['node']['commit']:
         raise SystemExit(f'expected upstream {LOCK["node"]["commit"]}; got {head}')
-    # Overlay patches can modify lines in the core port. Remove any installed
-    # overlays in reverse order before checking/reapplying the core patch.
-    for patch in [TEST_PATCH, ARM_ABI_PATCH, NPM_PATCH]:
-        if patch and subprocess.run(['git', 'apply', '--reverse', '--check', str(patch)],
-                                    cwd=source, capture_output=True).returncode == 0:
-            run(['git', 'apply', '--reverse', patch], cwd=source)
+    remove_test_overlay(source)
     apply_file(source, PATCH)
     apply_npm(source)
     apply_arm_abi(source)
@@ -168,6 +171,7 @@ def build_source(a, arch):
             apply_arm_abi(source)
         apply_tests(source)
         return source
+    remove_test_overlay(source)
     if previous.exists():
         run(['git', 'apply', '--reverse', '--check', previous], cwd=source)
         run(['git', 'apply', '--reverse', previous], cwd=source)
@@ -278,6 +282,15 @@ def inspect(prefix, arch):
             raise SystemExit('npm entry point does not use the OHOS interpreter')
     if info.get('npm_bin_fix_sha256') != digest(prefix / 'lib/node_modules/npm/node_modules/bin-links/lib/fix-bin.js'):
         raise SystemExit('npm bin-link implementation hash mismatch')
+    corepack = prefix / 'lib/node_modules/corepack'
+    if info.get('corepack_version') != '0.36.0':
+        raise SystemExit('incorrect Corepack release')
+    shims = list((corepack / 'dist').glob('*.js'))
+    hashes = {p.name: digest(p) for p in shims}
+    if len(shims) != 7 or hashes != info.get('corepack_shims_sha256'):
+        raise SystemExit('Corepack shim identity mismatch')
+    if any(p.read_bytes().splitlines()[0] != b'#!/system/bin/env node' for p in shims):
+        raise SystemExit('Corepack shim does not use the OHOS interpreter')
     return {'arch': arch, 'node_sha256': digest(binary),
             'runtime_sha256': digest(runtime), 'elf_dynamic': dynamic}
 
@@ -295,6 +308,15 @@ def package_one(a, arch, source, sdk):
     prefix.mkdir(parents=True, exist_ok=True)
     run([sys.executable, 'tools/install.py', 'install', '--dest-dir', prefix,
          '--prefix', '/', '--silent'], cwd=source)
+    # Corepack enables pnpm/yarn/npm later by linking these shipped files.
+    # Upstream's installer only creates the corepack CLI link initially.
+    corepack = prefix / 'lib/node_modules/corepack'
+    for entry in (corepack / 'dist').glob('*.js'):
+        content = entry.read_bytes()
+        updated = re.sub(rb'\A#![ \t]*/usr/bin/env(?=[ \t])',
+                         b'#!/system/bin/env', content, count=1)
+        if updated != content:
+            entry.write_bytes(updated)
     (prefix / 'lib').mkdir(exist_ok=True)
     shutil.copy2(sdk / 'llvm/lib' / LIBDIRS[arch] / 'libc++_shared.so', prefix / 'lib')
     strip = llvm_tool('llvm-strip')
@@ -317,6 +339,9 @@ def package_one(a, arch, source, sdk):
         'runtime_sha256': digest(prefix / 'lib/libc++_shared.so'),
         'config_sha256': digest(prefix / 'include/node/config.gypi'),
         'npm_bin_fix_sha256': digest(prefix / 'lib/node_modules/npm/node_modules/bin-links/lib/fix-bin.js'),
+        'corepack_version': json.loads((corepack / 'package.json').read_text())['version'],
+        'corepack_shims_sha256': {p.name: digest(p) for p in sorted((corepack / 'dist').glob('*.js'))},
+        'packaging_script_sha256': digest(Path(__file__)),
         'signing': 'run sign-installed.sh on the target device when code signing is enforced',
     }
     config = ast.literal_eval((source / 'config.gypi').read_text())['variables']
@@ -337,8 +362,14 @@ def package_one(a, arch, source, sdk):
         if (ROOT / filename).exists():
             shutil.copy2(ROOT / filename, port / filename)
     for directory in ['patch', 'scripts', 'tests', 'docs']:
+        ignored = ['__pycache__', '*.pyc']
+        if directory == 'docs':
+            # Final archive hashes and post-package smoke evidence live beside
+            # the archive and in the patch repository, avoiding stale embedded
+            # certification for a previous package with the same node binary.
+            ignored += ['smoke-*.json', 'summary.json', 'qemu-smoke-*.log.gz', 'LOGS.json']
         shutil.copytree(ROOT / directory, port / directory,
-                        ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+                        ignore=shutil.ignore_patterns(*ignored))
     report = inspect(prefix, arch)
     a.output.mkdir(parents=True, exist_ok=True)
     archive = a.output / (name + '.tar.gz')

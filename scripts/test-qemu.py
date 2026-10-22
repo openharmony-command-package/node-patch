@@ -36,6 +36,17 @@ def source_for(a):
     return ROOT / '.work/builds' / a.arch / 'source'
 
 
+def clean_test_environment(environment):
+    # The host IDE can inject Node module paths and TERM=dumb. These are not
+    # the guest test contract; terminal REPL tests require an ANSI terminal.
+    allowed = {'PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ',
+               'NODE_TEST_DIR'}
+    result = {key: value for key, value in environment.items()
+              if key in allowed or key.startswith('OHOS_')}
+    result['TERM'] = 'xterm-256color'
+    return result
+
+
 def provision(a):
     c, state = connection(a.arch)
     source = source_for(a)
@@ -109,6 +120,7 @@ echo OHOS_CXX20_SMOKE_PASSED
         'archive_sha256': manage.digest(archive), 'package': info,
         'support_sha256': manage.digest(payload),
         'runtime_smoke_sha256': manage.digest(ROOT / 'tests/runtime-smoke.js'),
+        'corepack_smoke_sha256': manage.digest(ROOT / 'tests/corepack-smoke.js'),
         'signer_sha256': manage.digest(a.signer.resolve()), 'qemu': state,
         'signed_guest_hashes': signed_hashes,
         'provisioned_at': datetime.now(timezone.utc).isoformat(),
@@ -133,6 +145,9 @@ def smoke(a):
     smoke_hash = qemu.shell(c, f'sha256sum {GUEST}/port-tests/runtime-smoke.js').split()[0]
     if smoke_hash != info.get('runtime_smoke_sha256'):
         raise SystemExit('guest smoke script differs from the provisioned support payload')
+    corepack_hash = qemu.shell(c, f'sha256sum {GUEST}/port-tests/corepack-smoke.js').split()[0]
+    if corepack_hash != info.get('corepack_smoke_sha256'):
+        raise SystemExit('guest Corepack script differs from the provisioned support payload')
     script = f'''
 set -e
 export NODE_HOME={shlex.quote(prefix)}
@@ -157,6 +172,7 @@ cd "$run/project"
 node -e 'require("node:assert/strict").equal(require("ohos-node-runtime-probe"),42)'
 npx --offline ohos-runtime-probe
 npm --prefix {GUEST}/port-tests/npm-fixture test --offline
+node {GUEST}/port-tests/corepack-smoke.js
 echo OHOS_NODE_NPM_SMOKE_PASSED
 rm -rf "$run"
 '''
@@ -170,12 +186,18 @@ rm -rf "$run"
                    if line.startswith('{"status":"passed"')]
         if len(records) != 1 or 'OHOS_NODE_NPM_SMOKE_PASSED' not in output:
             raise RuntimeError('missing successful runtime/npm records')
+        corepack_records = [json.loads(line) for line in output.splitlines()
+                            if line.startswith('{"component":"corepack"')]
+        if len(corepack_records) != 1 or corepack_records[0]['status'] != 'passed':
+            raise RuntimeError('missing successful Corepack record')
         report = {'status': 'passed', 'runtime': records[0], 'npm': '11.19.1',
                   'npx': '11.19.1', 'patch_sha256': manage.digest(manage.PATCH),
                   'npm_patch_sha256': manage.digest(manage.NPM_PATCH),
                   'arm_abi_patch_sha256': manage.arm_abi_hash(a.arch),
                   'test_patch_sha256': manage.digest(manage.TEST_PATCH),
                   'runtime_smoke_sha256': smoke_hash,
+                  'corepack_smoke_sha256': corepack_hash,
+                  'corepack': corepack_records[0],
                   'cxx20_and_libm_abi': 'passed',
                   'upstream_commit': manage.LOCK['node']['commit'],
                   'node_sha256': info['package']['node_sha256'],
@@ -232,7 +254,7 @@ done
 mount -t tmpfs -o size=3g tmpfs /tmp
 mkdir -p /tmp/node-test
 ''', timeout=1200), end='')
-    env = dict(os.environ, OHOS_HDC_SERVER=f'127.0.0.1:{c.server}',
+    env = dict(clean_test_environment(os.environ), OHOS_HDC_SERVER=f'127.0.0.1:{c.server}',
                OHOS_HDC_TARGET=f'127.0.0.1:{c.port}', OHOS_HDC=c.hdc,
                OHOS_HOST_ROOT=str(source), OHOS_GUEST_ROOT=GUEST,
                NODE_TEST_DIR='/tmp/node-test')
@@ -260,12 +282,20 @@ mkdir -p /tmp/node-test
 
 def upstream(a):
     source = source_for(a)
-    env = json.loads((ROOT / '.work/qemu-support' / a.arch / 'test-environment.json').read_text())
+    env = clean_test_environment(json.loads((ROOT / '.work/qemu-support' / a.arch / 'test-environment.json').read_text()))
     log = ROOT / '.work/logs' / f'upstream-{a.arch}-{a.run_id}.log'
     argv = [sys.executable, 'tools/test.py', '--mode=release', '--system=openharmony',
             '--arch=' + a.arch, '--shell=tools/ohos/node-test-wrapper.py',
             '--progress=tap', '-j' + str(a.jobs), '--timeout=' + str(a.timeout)]
-    argv += a.suites
+    selection = a.suites
+    if a.selection_file:
+        if selection:
+            raise SystemExit('choose either explicit suites or --selection-file')
+        selection = [line.strip() for line in a.selection_file.read_text().splitlines()
+                     if line.strip() and not line.lstrip().startswith('#')]
+        if not selection:
+            raise SystemExit('test selection is empty')
+    argv += selection
     started = time.monotonic()
     log.parent.mkdir(parents=True, exist_ok=True)
     print('+', ' '.join(argv), 'log:', log, flush=True)
@@ -282,7 +312,9 @@ def upstream(a):
     passed = result.returncode == 0 and not failures and expected > 0 and len(entries) == expected
     provisioned = json.loads((ROOT / '.work/qemu-support' / a.arch / 'provision.json').read_text())
     report = {'status': 'passed' if passed else 'failed', 'arch': a.arch,
-              'selection': a.suites or ['upstream-default'], 'run_id': a.run_id,
+              'selection': selection or ['upstream-default'], 'run_id': a.run_id,
+              'selection_file_sha256': manage.digest(a.selection_file) if a.selection_file else None,
+              'terminal': env['TERM'],
               'registered': expected, 'completed': len(entries),
               'passed': len(entries) - len(failures) - len(flaky) - len(skipped),
               'skipped': len(skipped), 'unexpected_failures': failures,
@@ -317,6 +349,7 @@ def main():
     upstream_parser.add_argument('--jobs', type=int, default=2)
     upstream_parser.add_argument('--timeout', type=int, default=300)
     upstream_parser.add_argument('--run-id', default='full-r1')
+    upstream_parser.add_argument('--selection-file', type=Path)
     upstream_parser.add_argument('suites', nargs='*')
     a = p.parse_args()
     manage.check_patch()

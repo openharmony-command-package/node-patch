@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "scope": "host-only control: inherited TERM=dumb reproduces guest REPL failures on unmodified macOS Node; xterm fixes the test environment",
+  "host_node": "v24.14.0",
+  "cases": [
+    {
+      "term": "dumb",
+      "case": "test-repl-empty",
+      "exit_code": 1
+    },
+    {
+      "term": "dumb",
+      "case": "test-repl-context",
+      "exit_code": 1
+    },
+    {
+      "term": "dumb",
+      "case": "test-repl-preview-newlines",
+      "exit_code": 1
+    },
+    {
+      "term": "xterm-256color",
+      "case": "test-repl-empty",
+      "exit_code": 0
+    },
+    {
+      "term": "xterm-256color",
+      "case": "test-repl-context",
+      "exit_code": 0
+    },
+    {
+      "term": "xterm-256color",
+      "case": "test-repl-preview-newlines",
+      "exit_code": 0
+    }
+  ],
+  "patch_sha256": "b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c"
+}
