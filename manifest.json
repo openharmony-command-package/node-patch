@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "node": {
+    "repository": "https://github.com/nodejs/node.git",
+    "tag": "v24.22.1",
+    "version": "24.22.1",
+    "lts": "Krypton",
+    "commit": "ce7aaf1cee78b8cf0ce17364260535c418d3ed26",
+    "checked_at": "2026-10-22",
+    "source_archive": {
+      "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1.tar.xz",
+      "sha256": "4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231"
+    }
+  },
+  "patch": {
+    "filename": "node-ohos-24.22.1.patch",
+    "sha256": "b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c"
+  },
+  "reference": {
+    "repository": "https://github.com/richerfu/node.git",
+    "commit": "d61256d9b9ec59af37d1d8dd4079dbf4626c00da",
+    "base_commit": "cb80924fb26f96092c0685f5c0248466d2d1d728",
+    "adaptation_commits": [
+      "83ce825d6e9cacaaacfd615739e34a7c14c0ca0a",
+      "d61256d9b9ec59af37d1d8dd4079dbf4626c00da"
+    ]
+  },
+  "sdk": {
+    "version": "26.0.0.105",
+    "api": "26",
+    "metadata_sha256": "3dbc4a06ffd3b1be6b45c3c346a7900ca42f8a81a5b0454dc7f5cc1e5a9509a8"
+  },
+  "targets": [
+    {
+      "name": "openharmony-arm64",
+      "arch": "arm64",
+      "qemu_arch": "arm64"
+    },
+    {
+      "name": "openharmony-armv7a",
+      "arch": "arm",
+      "qemu_arch": "armv7a"
+    },
+    {
+      "name": "openharmony-x86_64",
+      "arch": "x64",
+      "qemu_arch": "x86_64"
+    }
+  ],
+  "qemu": {
+    "repository": "https://github.com/harmony-contrib/ohos-qemu.git",
+    "revision": "5cda62c3b9e5107cfbb303e42c30051bfb9c2571",
+    "targets": [
+      {
+        "name": "arm64",
+        "zig_target": "aarch64-linux-ohos",
+        "ohos_qemu_product": "arm64_virt",
+        "package": "openharmony-qemu-arm64-arm64_virt.tar.gz",
+        "sha256": "86c1d6ce17ea42b8732d2aa64a3081da7e704e084ba0c70923b72cc8a4cdfbd9"
+      },
+      {
+        "name": "armv7a",
+        "zig_target": "arm-linux-ohoseabi",
+        "ohos_qemu_product": "armv7a_virt",
+        "package": "openharmony-qemu-armv7a-armv7a_virt.tar.gz",
+        "sha256": "98dda34c8120948605d36d3f2d546086a2c8e2370e24aa8f06f95d6eaac3ce25"
+      },
+      {
+        "name": "x86_64",
+        "zig_target": "x86_64-linux-ohos",
+        "ohos_qemu_product": "x86_64_virt",
+        "package": "openharmony-qemu-x86_64-x86_64_virt.tar.gz",
+        "sha256": "a1173c39b4bd9ae3e46de176867b501af51eff605466811b86d8370caeccd7ca"
+      }
+    ]
+  }
+}

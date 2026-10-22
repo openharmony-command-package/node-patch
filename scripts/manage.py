@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""Prepare, build, package and inspect the pinned OHOS Node.js LTS port."""
+import argparse
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tarfile
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+LOCK = json.loads((ROOT / 'manifest.json').read_text())
+PATCH = ROOT / 'patch' / LOCK['patch']['filename']
+TARGETS = {t['arch']: t for t in LOCK['targets']}
+ALIASES = {'aarch64': 'arm64', 'armv7': 'arm', 'armv7a': 'arm',
+           'x86_64': 'x64', **{t['name']: t['arch'] for t in LOCK['targets']}}
+LIBDIRS = {'arm64': 'aarch64-linux-ohos', 'arm': 'arm-linux-ohos',
+           'x64': 'x86_64-linux-ohos'}
+MACHINES = {'arm64': 183, 'arm': 40, 'x64': 62}
+
+
+def digest(path):
+    with open(path, 'rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + '\n')
+
+
+def run(argv, cwd=None, log=None):
+    print('+', ' '.join(map(str, argv)), flush=True)
+    if log:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open('w') as stream:
+            result = subprocess.run(list(map(str, argv)), cwd=cwd,
+                                    stdout=stream, stderr=subprocess.STDOUT)
+        if result.returncode:
+            print(log.read_text(errors='replace')[-12000:], file=sys.stderr)
+            raise SystemExit(f'command failed ({result.returncode}); log: {log}')
+    else:
+        subprocess.run(list(map(str, argv)), cwd=cwd, check=True)
+
+
+def check_patch():
+    if digest(PATCH) != LOCK['patch']['sha256']:
+        raise SystemExit('patch differs from manifest; regenerate its identity first')
+
+
+def apply(source):
+    check_patch()
+    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source,
+                                   text=True).strip()
+    if head != LOCK['node']['commit']:
+        raise SystemExit(f'expected upstream {LOCK["node"]["commit"]}; got {head}')
+    reverse = subprocess.run(['git', 'apply', '--reverse', '--check', str(PATCH)],
+                             cwd=source, capture_output=True)
+    if reverse.returncode == 0:
+        print('patch already applied')
+        return
+    run(['git', 'apply', '--check', PATCH], cwd=source)
+    run(['git', 'apply', PATCH], cwd=source)
+
+
+def prepare(a):
+    source = a.source
+    if not (source / '.git').exists():
+        if source.exists() and any(source.iterdir()):
+            raise SystemExit('source directory is nonempty and is not a Git checkout')
+        source.parent.mkdir(parents=True, exist_ok=True)
+        run(['git', 'clone', '--depth=1', '--branch', LOCK['node']['tag'],
+             a.repository or LOCK['node']['repository'], source])
+    apply(source)
+
+
+def selections(names):
+    selected = []
+    for name in names.split(','):
+        arch = ALIASES.get(name, name)
+        if arch not in TARGETS:
+            raise SystemExit('unknown target: ' + name)
+        if arch not in selected:
+            selected.append(arch)
+    return selected
+
+
+def sdk_root(value):
+    if not value:
+        raise SystemExit('set OHOS_NATIVE_SDK or pass --sdk /path/to/native')
+    sdk = Path(value).expanduser().resolve()
+    for p in [sdk, sdk / 'native']:
+        if (p / 'sysroot/usr/include').is_dir() and (p / 'llvm/lib').is_dir():
+            metadata = p / 'oh-uni-package.json'
+            if not metadata.is_file() or json.loads(metadata.read_text()).get('version') != LOCK['sdk']['version']:
+                raise SystemExit('this manifest requires native SDK ' + LOCK['sdk']['version'])
+            return p
+    raise SystemExit('not an OHOS native SDK: ' + str(sdk))
+
+
+def build_source(a, arch):
+    base = ROOT / '.work/builds' / arch
+    source = base / 'source'
+    previous = base / 'applied.patch'
+    base.mkdir(parents=True, exist_ok=True)
+    if not (source / 'configure').exists():
+        source.mkdir(parents=True, exist_ok=True)
+        archive = subprocess.Popen(['git', 'archive', LOCK['node']['commit']],
+                                   cwd=a.source, stdout=subprocess.PIPE)
+        subprocess.run(['tar', '-x', '-C', str(source)], stdin=archive.stdout,
+                       env=dict(os.environ, LC_ALL='C'), check=True)
+        archive.stdout.close()
+        if archive.wait():
+            raise SystemExit('cannot export pinned upstream checkout')
+        run(['git', 'init', '-q', source])
+    if not (source / '.git').exists():
+        raise SystemExit('build source needs its own Git directory: ' + str(source))
+    if previous.exists() and digest(previous) == digest(PATCH):
+        return source
+    if previous.exists():
+        run(['git', 'apply', '--reverse', '--check', previous], cwd=source)
+        run(['git', 'apply', '--reverse', previous], cwd=source)
+    # Support a tree already prepared by an interrupted initial run.
+    installed = subprocess.run(['git', 'apply', '--reverse', '--check', str(PATCH)],
+                               cwd=source, capture_output=True)
+    if installed.returncode:
+        run(['git', 'apply', '--check', PATCH], cwd=source)
+        run(['git', 'apply', PATCH], cwd=source)
+    shutil.copy2(PATCH, previous)
+    write_json(base / 'SOURCE-INFO.json', {'commit': LOCK['node']['commit'],
+                                         'patch_sha256': digest(PATCH)})
+    return source
+
+
+def build(a):
+    check_patch()
+    sdk = sdk_root(a.sdk)
+    if not a.skip_image:
+        run(['docker', 'build', '--platform', 'linux/arm64', '-t', a.image,
+             '-f', ROOT / 'scripts/Dockerfile', ROOT / 'scripts'],
+            log=ROOT / '.work/logs/build-image.log')
+    for arch in selections(a.targets):
+        source = build_source(a, arch)
+        argv = ['docker', 'run', '--rm', '--pull', 'never', '--platform', 'linux/arm64',
+                '-v', f'{source}:/work', '-v', f'{sdk}:/sdk:ro']
+        if arch == 'arm':
+            for key, mode in [('CC_host', 'c'), ('CXX_host', 'c++'), ('LINK_host', 'c++')]:
+                argv += ['-e', f'{key}=/work/tools/ohos/armv7-host-compiler {mode}']
+        token = {'arm': 'armv7a', 'x64': 'x86_64'}.get(arch, arch)
+        command = (f'python3 ohos_configure.py /sdk {token} && '
+                   f'. out/ohos-toolchain/{arch}/build-env.sh && make -j{a.jobs}')
+        argv += [a.image, 'sh', '-c', command]
+        log = ROOT / '.work/logs' / f'build-{arch}.log'
+        run(argv, log=log)
+        write_json(source.parent / 'BUILD-INFO.json', {
+            'source_commit': LOCK['node']['commit'], 'patch_sha256': digest(PATCH),
+            'source_directory': str(source.resolve()),
+            'arch': arch, 'image': a.image, 'sdk': LOCK['sdk'],
+            'log_sha256': digest(log), 'completed_unix': int(time.time()),
+        })
+        package_one(a, arch, source, sdk)
+
+
+def llvm_tool(name):
+    for p in [shutil.which(name), f'/opt/homebrew/opt/llvm/bin/{name}',
+              f'/usr/local/opt/llvm/bin/{name}']:
+        if p and Path(p).is_file():
+            return str(p)
+    raise SystemExit(name + ' is required for artifact verification')
+
+
+def elf(path, arch):
+    with path.open('rb') as f:
+        header = f.read(64)
+    if header[:4] != b'\x7fELF' or header[5] != 1:
+        raise SystemExit('not a little-endian ELF: ' + str(path))
+    if header[4] != (1 if arch == 'arm' else 2):
+        raise SystemExit('wrong ELF pointer width: ' + str(path))
+    if struct.unpack_from('<H', header, 18)[0] != MACHINES[arch]:
+        raise SystemExit('wrong ELF machine: ' + str(path))
+    if struct.unpack_from('<H', header, 16)[0] != 3:
+        raise SystemExit('OHOS distribution ELF must be position independent: ' + str(path))
+    if arch == 'arm' and struct.unpack_from('<I', header, 36)[0] & 0x400:
+        raise SystemExit('ARM artifact incorrectly uses hard-float PCS')
+
+
+def inspect(prefix, arch):
+    binary = prefix / 'bin/node'
+    runtime = prefix / 'lib/libc++_shared.so'
+    elf(binary, arch)
+    elf(runtime, arch)
+    dynamic = subprocess.check_output([llvm_tool('llvm-readelf'), '-d', binary], text=True)
+    if '$ORIGIN/../lib' not in dynamic:
+        raise SystemExit('missing relocatable runtime library search path')
+    for p in [binary, runtime]:
+        dependencies = subprocess.check_output([llvm_tool('llvm-readelf'), '-d', p], text=True)
+        needed = re.findall(r'Shared library: \[([^]]+)\]', dependencies)
+        if not needed or set(needed) - {'libc.so', 'libc++_shared.so'}:
+            raise SystemExit('unpackaged runtime dependency in ' + str(p) + ': ' + ', '.join(needed))
+    program = subprocess.check_output([llvm_tool('llvm-readelf'), '-l', binary], text=True)
+    loader = {'arm64': 'aarch64', 'arm': 'arm', 'x64': 'x86_64'}[arch]
+    if f'/lib/ld-musl-{loader}.so.1' not in program:
+        raise SystemExit('incorrect OHOS interpreter in ' + str(binary))
+    for name in ['bin/npm', 'bin/npx', 'include/node/node_api.h',
+                 'include/node/config.gypi', 'LICENSE', 'BUILD-INFO.json']:
+        if not (prefix / name).exists():
+            raise SystemExit('missing distribution file: ' + name)
+    info = json.loads((prefix / 'BUILD-INFO.json').read_text())
+    if info['patch_sha256'] != digest(PATCH) or info['node_sha256'] != digest(binary):
+        raise SystemExit('distribution provenance/hash mismatch')
+    if info['runtime_sha256'] != digest(runtime):
+        raise SystemExit('runtime library hash mismatch')
+    return {'arch': arch, 'node_sha256': digest(binary),
+            'runtime_sha256': digest(runtime), 'elf_dynamic': dynamic}
+
+
+def package_one(a, arch, source, sdk):
+    name = f'node-v{LOCK["node"]["version"]}-{TARGETS[arch]["name"]}'
+    prefix = ROOT / '.work/products' / name
+    if prefix.exists():
+        backup = prefix.with_name(prefix.name + f'.previous-{time.time_ns()}')
+        prefix.rename(backup)
+    prefix.mkdir(parents=True, exist_ok=True)
+    run([sys.executable, 'tools/install.py', 'install', '--dest-dir', prefix,
+         '--prefix', '/', '--silent'], cwd=source)
+    (prefix / 'lib').mkdir(exist_ok=True)
+    shutil.copy2(sdk / 'llvm/lib' / LIBDIRS[arch] / 'libc++_shared.so', prefix / 'lib')
+    strip = llvm_tool('llvm-strip')
+    for binary in [prefix / 'bin/node', prefix / 'lib/libc++_shared.so']:
+        binary.chmod(0o755)
+        run([strip, '--strip-debug', binary])
+    shutil.copy2(source / 'LICENSE', prefix / 'LICENSE')
+    if (sdk / 'NOTICE.txt').is_file():
+        shutil.copy2(sdk / 'NOTICE.txt', prefix / 'OHOS-SDK-NOTICE.txt')
+    shutil.copy2(ROOT / 'scripts/sign-installed.sh', prefix / 'sign-installed.sh')
+    shutil.copy2(ROOT / 'scripts/env.sh', prefix / 'env.sh')
+    shutil.copytree(source / 'deps/ohos-polyfill/include', prefix / 'include/node/ohos-polyfill')
+    info = {
+        'node': LOCK['node'], 'arch': arch, 'platform': 'openharmony',
+        'patch_sha256': digest(PATCH), 'sdk': LOCK['sdk'],
+        'node_sha256': digest(prefix / 'bin/node'),
+        'runtime_sha256': digest(prefix / 'lib/libc++_shared.so'),
+        'config_sha256': digest(prefix / 'include/node/config.gypi'),
+        'signing': 'run sign-installed.sh on the target device when code signing is enforced',
+    }
+    config = ast.literal_eval((source / 'config.gypi').read_text())['variables']
+    build_record = ROOT / '.work/builds' / arch / 'BUILD-INFO.json'
+    if build_record.is_file():
+        record = json.loads(build_record.read_text())
+        if record.get('source_directory') == str(source.resolve()) and record.get('patch_sha256') == digest(PATCH):
+            info['build_environment'] = record
+    info['features'] = {k: config.get(k) for k in [
+        'node_use_openssl', 'node_use_sqlite', 'node_use_amaro',
+        'v8_enable_i18n_support', 'v8_enable_webassembly', 'node_shared',
+        'node_module_version', 'node_use_node_snapshot', 'node_use_node_code_cache']}
+    write_json(prefix / 'BUILD-INFO.json', info)
+    port = prefix / 'ohos-port'
+    port.mkdir()
+    shutil.copy2(ROOT / 'manifest.json', port / 'manifest.json')
+    for filename in ['README.md', 'README.zh-CN.md', 'THIRD-PARTY-NOTICES.md']:
+        if (ROOT / filename).exists():
+            shutil.copy2(ROOT / filename, port / filename)
+    for directory in ['patch', 'scripts', 'tests', 'docs']:
+        shutil.copytree(ROOT / directory, port / directory,
+                        ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    report = inspect(prefix, arch)
+    a.output.mkdir(parents=True, exist_ok=True)
+    archive = a.output / (name + '.tar.gz')
+    with tarfile.open(archive, 'w:gz', compresslevel=6) as f:
+        f.add(prefix, arcname=name)
+    checksum = digest(archive)
+    archive.with_name(archive.name + '.sha256').write_text(checksum + '  ' + archive.name + '\n')
+    write_json(a.output / (name + '.json'), {
+        **info, 'archive': archive.name, 'archive_sha256': checksum,
+        'archive_size': archive.stat().st_size, 'static_validation': report,
+    })
+    print('packaged', archive, checksum, flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--source', type=Path, default=ROOT / '.work/upstream/node')
+    sub = p.add_subparsers(dest='command', required=True)
+    prepare_parser = sub.add_parser('prepare')
+    prepare_parser.add_argument('--repository', help='optional official Git mirror/SSH URL')
+    sub.add_parser('apply')
+    for command in ['build', 'package']:
+        b = sub.add_parser(command)
+        b.add_argument('--targets', default='arm64,arm,x64')
+        b.add_argument('--sdk', default=os.environ.get('OHOS_NATIVE_SDK'))
+        b.add_argument('--output', type=Path, default=ROOT / 'dist')
+        b.add_argument('--build-source', type=Path, help='single existing build tree, package only')
+        if command == 'build':
+            b.add_argument('--jobs', type=int, default=4)
+            b.add_argument('--image', default='node-ohos-lts:24.22.1')
+            b.add_argument('--skip-image', action='store_true')
+    v = sub.add_parser('verify')
+    v.add_argument('--prefix', type=Path, required=True)
+    v.add_argument('--arch', choices=TARGETS, required=True)
+    a = p.parse_args()
+    a.source = a.source.expanduser().resolve()
+    if hasattr(a, 'output'):
+        a.output = a.output.expanduser().resolve()
+    if a.command == 'prepare':
+        prepare(a)
+    elif a.command == 'apply':
+        apply(a.source)
+    elif a.command == 'build':
+        if a.jobs < 1:
+            p.error('--jobs must be positive')
+        build(a)
+    elif a.command == 'package':
+        check_patch()
+        sdk = sdk_root(a.sdk)
+        selected = selections(a.targets)
+        if a.build_source and len(selected) != 1:
+            p.error('--build-source requires a single target')
+        for arch in selected:
+            source = a.build_source.resolve() if a.build_source else ROOT / '.work/builds' / arch / 'source'
+            package_one(a, arch, source, sdk)
+    else:
+        check_patch()
+        print(json.dumps(inspect(a.prefix.resolve(), a.arch), indent=2))
+
+
+if __name__ == '__main__':
+    main()

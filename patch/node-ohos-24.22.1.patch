@@ -1,0 +1,3299 @@
+diff --git a/BUILDING.md b/BUILDING.md
+index 6770bd3711..d07b29d85b 100644
+--- a/BUILDING.md
++++ b/BUILDING.md
+@@ -122,7 +122,9 @@ platforms. This is true regardless of entries in the table below.
+ | SmartOS          | x64              | >= 18                             | Tier 2       |                                      |
+ | AIX              | ppc64be >=power8 | >= 7.2 TL04                       | Tier 2       |                                      |
+ | FreeBSD          | x64              | >= 13.2                           | Experimental |                                      |
+-| OpenHarmony      | arm64            | >= 5.0                            | Experimental |                                      |
++| OpenHarmony      | arm64            | >= 5.0                            | Experimental | `./ohos-configure`[^9]                |
++| OpenHarmony      | armv7a           | >= 5.0                            | Experimental | Node.js `dest-cpu=arm`; see [^9]      |
++| OpenHarmony      | x86\_64          | >= 5.0                            | Experimental | Node.js `dest-cpu=x64`; see [^9]      |
+ 
+ <!--lint disable final-definition-->
+ 
+@@ -147,6 +149,21 @@ platforms. This is true regardless of entries in the table below.
+ [^4]: Our macOS Binaries are compiled with 13.5 as a target. Xcode 16 is
+     required to compile.
+ 
++[^9]: OpenHarmony builds require the native SDK and Clang 19 or newer. Use
++    `./ohos-configure /path/to/sdk/native arm64`, source
++    `out/ohos-toolchain/arm64/build-env.sh`, then run `make -j4`.
++    Supported targets are `arm64` (alias `aarch64`), `armv7a` (aliases `armv7`,
++    `arm`), and `x86_64` (alias `x64`). Use separate build trees for each target.
++    The helper keeps C++20 enabled and supplies the missing SDK libc++ features
++    through `deps/ohos-polyfill`. OpenSSL, ICU, inspector, npm, workers, SQLite,
++    and WebAssembly retain their normal defaults.
++
++    ARMv7 requires Linux ELF32 ARM host generators runnable through binfmt/QEMU.
++    Set `CC_host='tools/ohos/armv7-host-compiler c'` and
++    `CXX_host='tools/ohos/armv7-host-compiler c++'`. These host tools use Linux
++    hard-float, while OHOS target objects and snapshot builtins use **softfp**
++    with VFPv3. Using hard-float for OHOS corrupts libc/libm calls.
++
+ <!--lint enable final-definition-->
+ 
+ ### Supported toolchains
+diff --git a/configure.py b/configure.py
+index b826e24e3f..af0ccbfdf9 100755
+--- a/configure.py
++++ b/configure.py
+@@ -1630,6 +1630,8 @@ def configure_node_cctest_sources(o):
+ def configure_node(o):
+   if options.dest_os == 'android':
+     o['variables']['OS'] = 'android'
++  elif options.dest_os == 'openharmony':
++    o['variables']['OS'] = 'openharmony'
+   o['variables']['node_enable_experimentals'] = b(options.enable_all_experimentals)
+   o['variables']['node_prefix'] = options.prefix
+   o['variables']['node_install_npm'] = b(not options.without_npm)
+@@ -1660,6 +1662,10 @@ def configure_node(o):
+   o['variables']['target_arch'] = target_arch
+   o['variables']['node_byteorder'] = sys.byteorder
+ 
++  # Persist the build host for V8's separate host toolset when cross compiling.
++  if options.dest_os == 'openharmony':
++    o['variables']['host_os'] = 'mac' if sys.platform == 'darwin' else 'linux'
++
+   # Allow overriding the compiler - needed by embedders.
+   if options.use_clang:
+     o['variables']['clang'] = 1
+@@ -1848,6 +1854,9 @@ def configure_node(o):
+ 
+   if options.dest_os == 'android':
+     shlib_suffix = 'so'
++  elif options.dest_os == 'openharmony':
++    # OpenHarmony uses musl and plain .so sonames (no glibc-style so.VER).
++    shlib_suffix = 'so'
+   elif sys.platform == 'darwin':
+     shlib_suffix = '%s.dylib'
+   elif sys.platform.startswith('aix'):
+diff --git a/deps/ada/ada.cpp b/deps/ada/ada.cpp
+index fd558881bf..172aeace99 100644
+--- a/deps/ada/ada.cpp
++++ b/deps/ada/ada.cpp
+@@ -6047,11 +6047,20 @@ bool is_label_valid(const std::u32string_view label) {
+       0xa867, 0xa868, 0xa869, 0xa86a, 0xa86b, 0xa86c, 0xa86d, 0xa86e, 0xa86f,
+       0xa870, 0xa871};
+ 
++  // The OpenHarmony SDK's incomplete ranges::binary_search implementation
++  // compares against the first element instead of the lower_bound result.
++  // The classic algorithm is available in the C++17 libc++ surface and has
++  // identical semantics for these sorted lookup tables.
++  auto contains = [](const auto& values, uint32_t code) {
++    return std::binary_search(
++        values, values + sizeof(values) / sizeof(values[0]), code);
++  };
++
+   for (size_t i = 0; i < label.size(); i++) {
+     uint32_t c = label[i];
+     if (c == 0x200c) {
+       if (i > 0) {
+-        if (std::ranges::binary_search(virama, label[i - 1])) {
++        if (contains(virama, label[i - 1])) {
+           return true;
+         }
+       }
+@@ -6059,13 +6068,11 @@ bool is_label_valid(const std::u32string_view label) {
+         return false;
+       }
+       // we go backward looking for L or D
+-      auto is_l_or_d = [](uint32_t code) {
+-        return std::ranges::binary_search(L, code) ||
+-               std::ranges::binary_search(D, code);
++      auto is_l_or_d = [&](uint32_t code) {
++        return contains(L, code) || contains(D, code);
+       };
+-      auto is_r_or_d = [](uint32_t code) {
+-        return std::ranges::binary_search(R, code) ||
+-               std::ranges::binary_search(D, code);
++      auto is_r_or_d = [&](uint32_t code) {
++        return contains(R, code) || contains(D, code);
+       };
+       std::u32string_view before = label.substr(0, i);
+       std::u32string_view after = label.substr(i + 1);
+@@ -6075,7 +6082,7 @@ bool is_label_valid(const std::u32string_view label) {
+               after.end());
+     } else if (c == 0x200d) {
+       if (i > 0) {
+-        if (std::ranges::binary_search(virama, label[i - 1])) {
++        if (contains(virama, label[i - 1])) {
+           return true;
+         }
+       }
+diff --git a/deps/ohos-polyfill/include/ohos_cxx20_compat.h b/deps/ohos-polyfill/include/ohos_cxx20_compat.h
+new file mode 100644
+index 0000000000..8ae9b4b0e4
+--- /dev/null
++++ b/deps/ohos-polyfill/include/ohos_cxx20_compat.h
+@@ -0,0 +1,239 @@
++// OpenHarmony SDK libc++ C++20 compatibility for modern Node/V8.
++// Force-included for OHOS target translation units only. The explicit target
++// guards also keep it a no-op if a host tool happens to find this directory.
++#ifndef DEPS_OHOS_POLYFILL_INCLUDE_OHOS_CXX20_COMPAT_H_
++#define DEPS_OHOS_POLYFILL_INCLUDE_OHOS_CXX20_COMPAT_H_
++
++// Pull in libc++ config first so we can un-gate incomplete ranges
++// (libc++ only).
++#if defined(__has_include)
++# if __has_include(<__config>)
++#  include <__config>
++#  if defined(__OHOS__) && defined(_LIBCPP_HAS_NO_INCOMPLETE_RANGES)
++#   undef _LIBCPP_HAS_NO_INCOMPLETE_RANGES
++#  endif
++# endif
++#endif
++
++#include <atomic>
++#include <cstddef>
++#include <memory>
++#include <type_traits>
++
++#if defined(__has_include)
++# if __has_include(<version>)
++#  include <version>
++# endif
++#endif
++
++namespace std {
++
++#if defined(__OHOS__) && !defined(__cpp_lib_atomic_ref)
++
++template <typename T>
++class atomic_ref {
++ public:
++  static_assert(is_trivially_copyable_v<T>);
++  using value_type = T;
++  static constexpr size_t required_alignment = alignof(T);
++
++  explicit atomic_ref(T& obj) noexcept : ptr_(&obj) {}
++  atomic_ref(const atomic_ref&) noexcept = default;
++  atomic_ref& operator=(const atomic_ref&) = delete;
++
++  T load(memory_order order = memory_order_seq_cst) const noexcept {
++    T tmp;
++    __atomic_load(ptr_, &tmp, map_order(order));
++    return tmp;
++  }
++
++  void store(T desired,
++             memory_order order = memory_order_seq_cst) const noexcept {
++    __atomic_store(ptr_, &desired, map_order(order));
++  }
++
++  T exchange(T desired,
++             memory_order order = memory_order_seq_cst) const noexcept {
++    T old;
++    __atomic_exchange(ptr_, &desired, &old, map_order(order));
++    return old;
++  }
++
++  bool compare_exchange_strong(
++      T& expected, T desired, memory_order success,
++      memory_order failure) const noexcept {
++    return __atomic_compare_exchange(ptr_, &expected, &desired,
++                                     /*weak=*/false, map_order(success),
++                                     map_order(failure));
++  }
++
++  bool compare_exchange_strong(
++      T& expected, T desired,
++      memory_order order = memory_order_seq_cst) const noexcept {
++    memory_order failure = order;
++    if (order == memory_order_release) failure = memory_order_relaxed;
++    if (order == memory_order_acq_rel) failure = memory_order_acquire;
++    return compare_exchange_strong(expected, desired, order, failure);
++  }
++
++  T fetch_add(T arg, memory_order order = memory_order_seq_cst) const noexcept {
++    return __atomic_fetch_add(ptr_, arg, map_order(order));
++  }
++
++  T fetch_or(T arg, memory_order order = memory_order_seq_cst) const noexcept {
++    return __atomic_fetch_or(ptr_, arg, map_order(order));
++  }
++
++ private:
++  static constexpr int map_order(memory_order order) noexcept {
++    switch (order) {
++      case memory_order_relaxed: return __ATOMIC_RELAXED;
++      case memory_order_consume: return __ATOMIC_CONSUME;
++      case memory_order_acquire: return __ATOMIC_ACQUIRE;
++      case memory_order_release: return __ATOMIC_RELEASE;
++      case memory_order_acq_rel: return __ATOMIC_ACQ_REL;
++      case memory_order_seq_cst:
++      default: return __ATOMIC_SEQ_CST;
++    }
++  }
++
++  T* ptr_;
++};
++
++#define __cpp_lib_atomic_ref 201806L
++
++#endif  // defined(__OHOS__) && !defined(__cpp_lib_atomic_ref)
++
++// OHOS SDK libc++ does not provide make_unique_for_overwrite.
++#if defined(__OHOS__) && !defined(__cpp_lib_smart_ptr_for_overwrite)
++
++template <typename T>
++typename enable_if<!is_array<T>::value, unique_ptr<T>>::type
++make_unique_for_overwrite() {
++  return unique_ptr<T>(new T);
++}
++
++template <typename T>
++typename enable_if<is_unbounded_array<T>::value, unique_ptr<T>>::type
++make_unique_for_overwrite(size_t n) {
++  return unique_ptr<T>(new remove_extent_t<T>[n]);
++}
++
++#define __cpp_lib_smart_ptr_for_overwrite 202002L
++
++#endif  // defined(__OHOS__) && !__cpp_lib_smart_ptr_for_overwrite
++
++}  // namespace std
++
++// Minimal std::ranges::keys_view / elements_view / views::keys for OHOS
++// libc++ 15 which lacks these (added later in upstream libc++).
++// Only apply under libc++: libstdc++ (Linux host tools in a 32-bit Docker
++// armv7 build) already provides these and would hit redefinition errors.
++// Apple libc++ also already provides them.
++#include <ranges>
++#include <utility>
++
++namespace std::ranges {
++
++#if defined(__OHOS__) && defined(_LIBCPP_VERSION)
++
++// Detect whether libc++ already shipped views::keys (newer libc++).
++// Prefer feature-test when available; otherwise assume OHOS-era libc++ needs
++// us.
++#if __has_include(<__ranges/elements_view.h>) || \
++    defined(__cpp_lib_ranges_as_const) || \
++    (defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 170000)
++// Newer libc++: leave stock keys/values alone.
++#else
++
++template <typename _Range, size_t _Np>
++class elements_view : public view_interface<elements_view<_Range, _Np>> {
++  _Range __base_;
++
++ public:
++  elements_view() = default;
++  constexpr explicit elements_view(_Range __base)
++      : __base_(std::move(__base)) {}
++
++  class iterator {
++    using _BaseIt = iterator_t<_Range>;
++    _BaseIt __it_{};
++
++   public:
++    using value_type =
++        remove_cvref_t<tuple_element_t<_Np, range_value_t<_Range>>>;
++    using difference_type = ptrdiff_t;
++    iterator() = default;
++    constexpr explicit iterator(_BaseIt __it) : __it_(std::move(__it)) {}
++    constexpr decltype(auto) operator*() const {
++      return std::get<_Np>(*__it_);
++    }
++    constexpr iterator& operator++() {
++      ++__it_;
++      return *this;
++    }
++    constexpr iterator operator++(int) {
++      iterator __tmp = *this;
++      ++*this;
++      return __tmp;
++    }
++    friend constexpr bool operator==(const iterator& __x,
++                                     const iterator& __y) {
++      return __x.__it_ == __y.__it_;
++    }
++  };
++
++  constexpr iterator begin() const {
++    return iterator{ranges::begin(__base_)};
++  }
++  constexpr iterator end() const { return iterator{ranges::end(__base_)}; }
++  constexpr auto size() const
++    requires sized_range<_Range> {
++    return ranges::size(__base_);
++  }
++};
++
++template <typename _Range>
++using keys_view = elements_view<_Range, 0>;
++
++template <typename _Range>
++using values_view = elements_view<_Range, 1>;
++
++namespace views {
++namespace __keys {
++struct __fn {
++  template <typename _Range>
++  constexpr auto operator()(_Range&& __r) const {
++    using _R = views::all_t<_Range>;
++    return keys_view<_R>{views::all(std::forward<_Range>(__r))};
++  }
++  template <typename _Range>
++  friend constexpr auto operator|(_Range&& __r, __fn __adaptor) {
++    return __adaptor(std::forward<_Range>(__r));
++  }
++};
++}  // namespace __keys
++inline constexpr auto keys = __keys::__fn{};
++
++namespace __values {
++struct __fn {
++  template <typename _Range>
++  constexpr auto operator()(_Range&& __r) const {
++    using _R = views::all_t<_Range>;
++    return values_view<_R>{views::all(std::forward<_Range>(__r))};
++  }
++  template <typename _Range>
++  friend constexpr auto operator|(_Range&& __r, __fn __adaptor) {
++    return __adaptor(std::forward<_Range>(__r));
++  }
++};
++}  // namespace __values
++inline constexpr auto values = __values::__fn{};
++}  // namespace views
++
++#endif  // older libc++ needs keys_view polyfill
++#endif  // __OHOS__ && _LIBCPP_VERSION
++
++}  // namespace std::ranges
++
++#endif  // DEPS_OHOS_POLYFILL_INCLUDE_OHOS_CXX20_COMPAT_H_
+diff --git a/deps/ohos-polyfill/include/source_location b/deps/ohos-polyfill/include/source_location
+new file mode 100644
+index 0000000000..76362b5a55
+--- /dev/null
++++ b/deps/ohos-polyfill/include/source_location
+@@ -0,0 +1,60 @@
++// Minimal C++20 std::source_location polyfill for OpenHarmony SDK libc++
++// builds that advertise C++20 but ship without <source_location>.
++// This directory precedes the standard library include path. Forward to a
++// real implementation when a newer host/OHOS SDK provides one.
++
++#ifndef OHOS_POLYFILL_SOURCE_LOCATION_
++#define OHOS_POLYFILL_SOURCE_LOCATION_
++
++#if defined(__has_include_next)
++# if __has_include_next(<source_location>)
++#  include_next <source_location>
++#  define OHOS_HAS_NATIVE_SOURCE_LOCATION 1
++# endif
++#endif
++
++#if !defined(OHOS_HAS_NATIVE_SOURCE_LOCATION)
++
++#include <cstdint>
++
++namespace std {
++
++class source_location {
++ public:
++  // Use compiler builtins so call-site location is still captured when
++  // std::source_location is not available.
++  static constexpr source_location current(
++      const char* file = __builtin_FILE(),
++      const char* function = __builtin_FUNCTION(),
++      uint_least32_t line = static_cast<uint_least32_t>(__builtin_LINE()),
++      uint_least32_t column = static_cast<uint_least32_t>(
++          __builtin_COLUMN())) noexcept {
++    source_location loc;
++    loc.file_ = file;
++    loc.function_ = function;
++    loc.line_ = line;
++    loc.column_ = column;
++    return loc;
++  }
++
++  constexpr source_location() noexcept = default;
++
++  constexpr const char* file_name() const noexcept { return file_; }
++  constexpr const char* function_name() const noexcept { return function_; }
++  constexpr uint_least32_t line() const noexcept { return line_; }
++  constexpr uint_least32_t column() const noexcept { return column_; }
++
++ private:
++  const char* file_ = "";
++  const char* function_ = "";
++  uint_least32_t line_ = 0;
++  uint_least32_t column_ = 0;
++};
++
++}  // namespace std
++
++#define __cpp_lib_source_location 201907L
++
++#endif  // !OHOS_HAS_NATIVE_SOURCE_LOCATION
++
++#endif  // OHOS_POLYFILL_SOURCE_LOCATION_
+diff --git a/deps/openssl/openssl-cl_no_asm.gypi b/deps/openssl/openssl-cl_no_asm.gypi
+index c838da5cf9..5440cad976 100644
+--- a/deps/openssl/openssl-cl_no_asm.gypi
++++ b/deps/openssl/openssl-cl_no_asm.gypi
+@@ -6,7 +6,7 @@
+       'includes': ['config/archs/linux-ppc64le/no-asm/openssl-cl.gypi'],
+     }, 'target_arch=="s390x" and OS=="linux"', {
+       'includes': ['config/archs/linux64-s390x/no-asm/openssl-cl.gypi'],
+-    }, 'target_arch=="arm" and OS in ("linux", "android")', {
++    }, 'target_arch=="arm" and OS in ("linux", "android", "openharmony")', {
+       'includes': ['config/archs/linux-armv4/no-asm/openssl-cl.gypi'],
+     }, 'target_arch=="arm64" and OS in ("linux", "android", "openharmony")', {
+       'includes': ['config/archs/linux-aarch64/no-asm/openssl-cl.gypi'],
+@@ -35,7 +35,7 @@
+       'includes': ['config/archs/solaris64-x86_64-gcc/no-asm/openssl-cl.gypi'],
+     }, 'target_arch=="x64" and OS=="win"', {
+       'includes': ['config/archs/VC-WIN64A/no-asm/openssl-cl.gypi'],
+-    }, 'target_arch=="x64" and OS=="linux"', {
++    }, 'target_arch=="x64" and OS in ("linux", "openharmony")', {
+       'includes': ['config/archs/linux-x86_64/no-asm/openssl-cl.gypi'],
+     }, 'target_arch=="mips64el" and OS=="linux"', {
+       'includes': ['config/archs/linux64-mips64/no-asm/openssl-cl.gypi'],
+diff --git a/deps/openssl/openssl-fips_no_asm.gypi b/deps/openssl/openssl-fips_no_asm.gypi
+index ab8074cf43..4a0fe1a7e1 100644
+--- a/deps/openssl/openssl-fips_no_asm.gypi
++++ b/deps/openssl/openssl-fips_no_asm.gypi
+@@ -7,7 +7,7 @@
+       'includes': ['config/archs/linux-ppc64le/no-asm/openssl-fips.gypi'],
+     }, 'target_arch=="s390x" and OS=="linux"', {
+       'includes': ['config/archs/linux64-s390x/no-asm/openssl-fips.gypi'],
+-    }, 'target_arch=="arm" and OS in ("linux", "android")', {
++    }, 'target_arch=="arm" and OS in ("linux", "android", "openharmony")', {
+       'includes': ['config/archs/linux-armv4/no-asm/openssl-fips.gypi'],
+     }, 'target_arch=="arm64" and OS in ("linux", "android", "openharmony")', {
+       'includes': ['config/archs/linux-aarch64/no-asm/openssl-fips.gypi'],
+@@ -36,7 +36,7 @@
+       'includes': ['config/archs/VC-WIN64A/no-asm/openssl-fips.gypi'],
+     }, 'target_arch=="arm64" and OS=="win"', {
+       'includes': ['config/archs/VC-WIN64-ARM/no-asm/openssl-fips.gypi'],
+-    }, 'target_arch=="x64" and OS=="linux"', {
++    }, 'target_arch=="x64" and OS in ("linux", "openharmony")', {
+       'includes': ['config/archs/linux-x86_64/no-asm/openssl-fips.gypi'],
+     }, 'target_arch=="mips64el" and OS=="linux"', {
+       'includes': ['config/archs/linux64-mips64/no-asm/openssl-fips.gypi'],
+diff --git a/deps/openssl/openssl_common.gypi b/deps/openssl/openssl_common.gypi
+index 0650cdc8a0..1848193e5c 100644
+--- a/deps/openssl/openssl_common.gypi
++++ b/deps/openssl/openssl_common.gypi
+@@ -59,6 +59,15 @@
+         'ENGINESDIR="/dev/null"',
+         '__EXTENSIONS__'
+       ],
++    }, 'OS=="openharmony"', {
++      # OpenHarmony ships its system OpenSSL configuration under /system/etc.
++      # Runtime can still override it via OPENSSL_CONF / --openssl-config.
++      'cflags': ['-Wno-missing-field-initializers',],
++      'defines': [
++        'OPENSSLDIR="/system/etc"',
++        'ENGINESDIR="/dev/null"',
++        'TERMIOS',
++      ],
+     }, {
+       # linux and others
+       'cflags': ['-Wno-missing-field-initializers',],
+diff --git a/deps/openssl/openssl_no_asm.gypi b/deps/openssl/openssl_no_asm.gypi
+index 8169f605d7..8c8d6cf5d8 100644
+--- a/deps/openssl/openssl_no_asm.gypi
++++ b/deps/openssl/openssl_no_asm.gypi
+@@ -7,7 +7,7 @@
+       'includes': ['config/archs/linux-ppc64le/no-asm/openssl.gypi'],
+     }, 'target_arch=="s390x" and OS=="linux"', {
+       'includes': ['config/archs/linux64-s390x/no-asm/openssl.gypi'],
+-    }, 'target_arch=="arm" and OS in ("linux", "android")', {
++    }, 'target_arch=="arm" and OS in ("linux", "android", "openharmony")', {
+       'includes': ['config/archs/linux-armv4/no-asm/openssl.gypi'],
+     }, 'target_arch=="arm64" and OS in ("linux", "android", "openharmony")', {
+       'includes': ['config/archs/linux-aarch64/no-asm/openssl.gypi'],
+@@ -36,7 +36,7 @@
+       'includes': ['config/archs/VC-WIN64A/no-asm/openssl.gypi'],
+     }, 'target_arch=="arm64" and OS=="win"', {
+       'includes': ['config/archs/VC-WIN64-ARM/no-asm/openssl.gypi'],
+-    }, 'target_arch=="x64" and OS=="linux"', {
++    }, 'target_arch=="x64" and OS in ("linux", "openharmony")', {
+       'includes': ['config/archs/linux-x86_64/no-asm/openssl.gypi'],
+     }, 'target_arch=="mips64el" and OS=="linux"', {
+       'includes': ['config/archs/linux64-mips64/no-asm/openssl.gypi'],
+diff --git a/deps/uv/include/uv.h b/deps/uv/include/uv.h
+index da06345557..d93d70a7e8 100644
+--- a/deps/uv/include/uv.h
++++ b/deps/uv/include/uv.h
+@@ -359,9 +359,14 @@ typedef enum {
+   UV_CLOCK_REALTIME
+ } uv_clock_id;
+ 
+-/* XXX(bnoordhuis) not 2038-proof, https://github.com/libuv/libuv/issues/3864 */
+ typedef struct {
++#ifdef __OHOS__
++  /* OpenHarmony uses a 64-bit time_t on all supported architectures. */
++  int64_t tv_sec;
++#else
++  /* XXX(bnoordhuis) not 2038-proof, https://github.com/libuv/libuv/issues/3864 */
+   long tv_sec;
++#endif
+   long tv_nsec;
+ } uv_timespec_t;
+ 
+@@ -370,9 +375,13 @@ typedef struct {
+   int32_t tv_nsec;
+ } uv_timespec64_t;
+ 
+-/* XXX(bnoordhuis) not 2038-proof, https://github.com/libuv/libuv/issues/3864 */
+ typedef struct {
++#ifdef __OHOS__
++  int64_t tv_sec;
++#else
++  /* XXX(bnoordhuis) not 2038-proof, https://github.com/libuv/libuv/issues/3864 */
+   long tv_sec;
++#endif
+   long tv_usec;
+ } uv_timeval_t;
+ 
+diff --git a/deps/uv/src/unix/core.c b/deps/uv/src/unix/core.c
+index 73027cbc52..6106b94dc8 100644
+--- a/deps/uv/src/unix/core.c
++++ b/deps/uv/src/unix/core.c
+@@ -1389,6 +1389,12 @@ static int uv__getpwuid_r(uv_passwd_t *pwd, uid_t uid) {
+     return UV_ENOENT;
+ 
+   /* Allocate memory for the username, shell, and home directory */
++#ifdef __OHOS__
++  /* OpenHarmony's root passwd entry has an empty pw_dir. libuv's homedir
++   * contract requires a non-empty absolute path when the lookup succeeds. */
++  if (pw.pw_dir[0] == '\0')
++    pw.pw_dir = "/";
++#endif
+   name_size = strlen(pw.pw_name) + 1;
+   homedir_size = strlen(pw.pw_dir) + 1;
+   shell_size = strlen(pw.pw_shell) + 1;
+diff --git a/deps/v8/include/v8-memory-span.h b/deps/v8/include/v8-memory-span.h
+index 5916cdfe06..63759b2537 100644
+--- a/deps/v8/include/v8-memory-span.h
++++ b/deps/v8/include/v8-memory-span.h
+@@ -156,6 +156,7 @@ class V8_EXPORT MemorySpan {
+    public:
+     using difference_type = std::ptrdiff_t;
+     using value_type = T;
++    using element_type = T;  // for std::pointer_traits on older libc++
+     using pointer = value_type*;
+     using reference = value_type&;
+     using iterator_category = std::random_access_iterator_tag;
+diff --git a/deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc b/deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc
+index 3f241a1b10..c8661abf35 100644
+--- a/deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc
++++ b/deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc
+@@ -335,7 +335,7 @@ void WasmShuffleAnalyzer::ProcessShuffleOfLoads(const Simd128ShuffleOp& shuffle,
+ 
+   if (!DemandedByteLanes(&shuffle)) {
+     // Full width shuffles.
+-    wasm::SimdShuffle::ShuffleArray shuffle_bytes;
++    wasm::SimdShuffle::ShuffleArray<kSimd128Size> shuffle_bytes;
+     std::copy_n(shuffle.shuffle, kSimd128Size, shuffle_bytes.begin());
+     auto canonical = wasm::SimdShuffle::TryMatchCanonical(shuffle_bytes);
+     switch (canonical) {
+diff --git a/ohos-configure b/ohos-configure
+new file mode 100755
+index 0000000000..be6e443948
+--- /dev/null
++++ b/ohos-configure
+@@ -0,0 +1,36 @@
++#!/bin/sh
++
++# Locate an acceptable Python interpreter and then re-execute the script.
++# Note that the mix of single and double quotes is intentional,
++# as is the fact that the ] goes on a new line.
++_=[ 'exec' '/bin/sh' '-c' '''
++command -v python3.14 >/dev/null && exec python3.14 "$0" "$@"
++command -v python3.13 >/dev/null && exec python3.13 "$0" "$@"
++command -v python3.12 >/dev/null && exec python3.12 "$0" "$@"
++command -v python3.11 >/dev/null && exec python3.11 "$0" "$@"
++command -v python3.10 >/dev/null && exec python3.10 "$0" "$@"
++command -v python3 >/dev/null && exec python3 "$0" "$@"
++exec python "$0" "$@"
++''' "$0" "$@"
++]
++del _
++
++import sys
++try:
++  from shutil import which
++except ImportError:
++  from distutils.spawn import find_executable as which
++
++print('Node.js OpenHarmony configure: Found Python {}.{}.{}...'.format(*sys.version_info))
++acceptable_pythons = ((3, 14), (3, 13), (3, 12), (3, 11), (3, 10))
++if sys.version_info[:2] in acceptable_pythons:
++  import ohos_configure
++  ohos_configure.main()
++else:
++  python_cmds = ['python{}.{}'.format(*vers) for vers in acceptable_pythons]
++  sys.stderr.write('Please use {}.\n'.format(' or '.join(python_cmds)))
++  for python_cmd in python_cmds:
++      python_cmd_path = which(python_cmd)
++      if python_cmd_path and 'pyenv/shims' not in python_cmd_path:
++        sys.stderr.write('\t{} {}\n'.format(python_cmd_path, ' '.join(sys.argv[:1])))
++  sys.exit(1)
+diff --git a/ohos_configure.py b/ohos_configure.py
+new file mode 100644
+index 0000000000..123eac9c2f
+--- /dev/null
++++ b/ohos_configure.py
+@@ -0,0 +1,618 @@
++"""Cross-configure Node.js for OpenHarmony (OHOS).
++
++Patterned on android_configure.py: set CC/CXX/GYP_DEFINES and invoke
++./configure --dest-os=openharmony --cross-compiling.
++
++Because the stock OHOS SDK clang 15 is too old for current V8, this helper
++writes a small host-clang→OHOS-sysroot wrapper under out/ohos-toolchain/
++(same role as pointing CC at the NDK clang in android_configure.py).
++"""
++import os
++import platform
++import shlex
++import shutil
++import stat
++import subprocess
++import sys
++import tempfile
++
++# Written to out/ohos-toolchain/ at configure time (not a permanent tools/ tree).
++OHOS_CLANG_WRAPPER_SH = r'''#!/usr/bin/env bash
++# Cross-compile wrapper: modern host clang → OpenHarmony target triple + sysroot.
++# Required because OHOS SDK clang 15 cannot build current Node/V8 (needs ~clang 19+).
++set -eo pipefail
++mode="${1:?mode c|c++}"
++arch="${2:?arch arm64|arm|x64}"
++shift 2
++
++case "$arch" in
++  arm64)  triple=aarch64-unknown-linux-ohos; libdir=aarch64-linux-ohos ;;
++  arm)    triple=armv7-unknown-linux-ohos;  libdir=arm-linux-ohos ;;
++  x64)    triple=x86_64-unknown-linux-ohos; libdir=x86_64-linux-ohos ;;
++  *) echo "ohos-clang-wrapper: unknown arch $arch" >&2; exit 2 ;;
++esac
++
++if [[ -z "${OHOS_NATIVE_SDK:-}" ]]; then
++  echo "ohos-clang-wrapper: OHOS_NATIVE_SDK is not set" >&2
++  exit 2
++fi
++SDK=$(cd "$OHOS_NATIVE_SDK" && pwd)
++SYSROOT="$SDK/sysroot"
++LIBCXX="$SDK/llvm/include/libcxx-ohos/include/c++/v1"
++LLVMLIB="$SDK/llvm/lib/$libdir"
++LLD="$SDK/llvm/bin/ld.lld"
++# OHOS ships compiler-rt + crtbegin for the triple; modern host clang must use
++# them. Locate the packaged resource directory instead of pinning an SDK
++# compiler version.
++CLANG_RES=
++for candidate in "$SDK"/llvm/lib/clang/*; do
++  if [[ -d "$candidate/lib/$libdir" ]]; then
++    CLANG_RES="$candidate"
++    break
++  fi
++done
++if [[ -z "$CLANG_RES" ]]; then
++  echo "ohos-clang-wrapper: compiler-rt not found for $libdir" >&2
++  exit 2
++fi
++RTLIB="$CLANG_RES/lib/$libdir"
++
++# Prefer modern host clang (Homebrew llvm first if present).
++is_modern_clang() {
++  local version major
++  version=$("$1" -dumpversion 2>/dev/null || true)
++  major=${version%%.*}
++  [[ "$major" =~ ^[0-9]+$ ]] && (( major >= 19 ))
++}
++
++find_host_clang() {
++  local c
++  for c in \
++      "${OHOS_HOST_CLANG:-}" \
++      /opt/homebrew/opt/llvm/bin/clang \
++      /usr/local/opt/llvm/bin/clang \
++      "$(command -v clang 2>/dev/null || true)"; do
++    if [[ -n "$c" && -x "$c" ]] && is_modern_clang "$c"; then
++      echo "$c"
++      return 0
++    fi
++  done
++  return 1
++}
++
++find_host_clangxx() {
++  local c
++  for c in \
++      "${OHOS_HOST_CLANGXX:-}" \
++      /opt/homebrew/opt/llvm/bin/clang++ \
++      /usr/local/opt/llvm/bin/clang++ \
++      "$(command -v clang++ 2>/dev/null || true)"; do
++    if [[ -n "$c" && -x "$c" ]] && is_modern_clang "$c"; then
++      echo "$c"
++      return 0
++    fi
++  done
++  return 1
++}
++
++if ! CLANG=$(find_host_clang) || ! CLANGXX=$(find_host_clangxx); then
++  echo "ohos-clang-wrapper: current Node/V8 requires host Clang 19+" >&2
++  echo "set OHOS_HOST_CLANG and OHOS_HOST_CLANGXX to matching compilers" >&2
++  exit 2
++fi
++
++common=(
++  -target "$triple"
++  --sysroot="$SYSROOT"
++  -D__MUSL__
++)
++# armv7: OHOS libc uses the base (soft-float) procedure-call ABI while V8 still
++# needs VFP instructions for FPSCR access. softfp supplies both; hard-float
++# would pass libm arguments in VFP registers and corrupt calls such as llround.
++if [[ "$arch" == arm ]]; then
++  # Node's generated OpenSSL selector treats __ILP32__ as x86-x32 before it
++  # checks __arm__. The OHOS headers only use this macro for qualified x86
++  # cases, so hide it for this target and retain the normal ARM data model.
++  common+=(-mfloat-abi=softfp -mfpu=vfpv3 -U__ILP32__)
++fi
++# Prefer a linker that can actually run on this host. Darwin OHOS SDK's
++# ld.lld is Mach-O and cannot run inside a Linux container (and vice versa).
++pick_lld() {
++  local cand
++  for cand in \
++      "${OHOS_HOST_LLD:-}" \
++      "$(command -v ld.lld 2>/dev/null || true)" \
++      "$(command -v lld 2>/dev/null || true)" \
++      "$LLD"; do
++    if [[ -n "$cand" && -x "$cand" ]] && "$cand" --version >/dev/null 2>&1; then
++      echo "$cand"
++      return 0
++    fi
++  done
++  return 1
++}
++# Detect compile-only vs link.
++link=1
++for arg in "$@"; do
++  case "$arg" in
++    -c|-S|-E|-emit-ast|-fsyntax-only) link=0; break ;;
++  esac
++done
++
++# Drop -latomic: OHOS has no libatomic; compiler-rt builtins provide
++# __atomic_* (required on 32-bit arm). Keep all other args.
++filtered=()
++for arg in "$@"; do
++  case "$arg" in
++    -latomic) ;;
++    *) filtered+=("$arg") ;;
++  esac
++done
++
++# When linking, point clang at the OHOS resource-dir so it finds crt/compiler-rt
++# for the ohos triple. Do NOT pass crt objects twice (clang adds them itself).
++link_rt=()
++if [[ "$link" -eq 1 ]]; then
++  if LLD_BIN=$(pick_lld); then
++    link_rt+=(--ld-path="$LLD_BIN")
++  fi
++  link_rt+=(
++    -L"$SYSROOT/usr/lib/$libdir"
++    -L"$SYSROOT/usr/lib"
++    -L"$LLVMLIB"
++    -L"$RTLIB"
++    -resource-dir "$CLANG_RES"
++    -B"$RTLIB"
++    --rtlib=compiler-rt
++    '-Wl,-rpath,$ORIGIN/../lib'
++  )
++fi
++
++if [[ "$mode" == c ]]; then
++  if [[ "$link" -eq 1 ]]; then
++    exec "$CLANG" "${common[@]}" "${link_rt[@]}" "${filtered[@]}"
++  fi
++  exec "$CLANG" "${common[@]}" "${filtered[@]}"
++fi
++
++cxx=(
++  -nostdinc++
++  -isystem "$LIBCXX"
++)
++if [[ "$link" -eq 1 ]]; then
++  link_cxx=(-lc++ -lc++abi)
++  if [[ -f "$LLVMLIB/libunwind.a" ]]; then
++    link_cxx+=("$LLVMLIB/libunwind.a")
++  fi
++  exec "$CLANGXX" "${common[@]}" "${cxx[@]}" "${link_rt[@]}" "${filtered[@]}" "${link_cxx[@]}"
++fi
++
++exec "$CLANGXX" "${common[@]}" "${cxx[@]}" "${filtered[@]}"
++'''
++
++# OHOS arch name (and common aliases) -> (Node dest_cpu, clang triple prefix, gyp target_arch)
++ARCH_MAP = {
++    'arm64': ('arm64', 'aarch64-unknown-linux-ohos', 'arm64'),
++    'aarch64': ('arm64', 'aarch64-unknown-linux-ohos', 'arm64'),
++    'armv7a': ('arm', 'armv7-unknown-linux-ohos', 'arm'),
++    'armv7': ('arm', 'armv7-unknown-linux-ohos', 'arm'),
++    'arm': ('arm', 'armv7-unknown-linux-ohos', 'arm'),
++    'x86_64': ('x64', 'x86_64-unknown-linux-ohos', 'x64'),
++    'x64': ('x64', 'x86_64-unknown-linux-ohos', 'x64'),
++}
++
++# dest_cpu -> wrapper arch token
++WRAPPER_ARCH = {
++    'arm64': 'arm64',
++    'arm': 'arm',
++    'x64': 'x64',
++}
++
++
++def map_ohos_arch(arch):
++    """Return (dest_cpu, triple_prefix, gyp_target_arch) for an OHOS arch name.
++
++    Raises KeyError if arch is not supported.
++    """
++    key = arch.lower().replace('-', '_')
++    if key not in ARCH_MAP:
++        raise KeyError(arch)
++    return ARCH_MAP[key]
++
++
++def resolve_native_sdk_root(sdk_root):
++    """Accept either the native/ directory or a parent ohos-sdk layout."""
++    sdk_root = os.path.abspath(sdk_root)
++    candidates = [
++        sdk_root,
++        os.path.join(sdk_root, 'native'),
++        os.path.join(sdk_root, 'darwin', 'native'),
++        os.path.join(sdk_root, 'linux', 'native'),
++        os.path.join(sdk_root, 'packages', 'ohos-sdk', 'darwin', 'native'),
++        os.path.join(sdk_root, 'packages', 'ohos-sdk', 'linux', 'native'),
++    ]
++    for path in candidates:
++        clang = os.path.join(path, 'llvm', 'bin', 'aarch64-unknown-linux-ohos-clang')
++        if os.path.isfile(clang):
++            return path
++    return None
++
++
++def _write_compiler_launcher(out_dir, name, wrapper_sh, mode, wrap_arch, sdk_root):
++    """Write a small executable launcher that invokes the shared wrapper."""
++    os.makedirs(out_dir, exist_ok=True)
++    path = os.path.join(out_dir, name)
++    body = f"""#!/usr/bin/env bash
++export OHOS_NATIVE_SDK={sdk_root!r}
++exec {wrapper_sh!r} {mode} {wrap_arch} "$@"
++"""
++    with open(path, 'w', encoding='utf-8') as f:
++        f.write(body)
++    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
++    return path
++
++
++def configure(sdk_root, arch, extra_args=None, dry_run=False):
++    """Configure a cross build for OpenHarmony.
++
++    Returns the argv that was (or would be) executed for ./configure.
++    """
++    if platform.system() not in ('Linux', 'Darwin'):
++        print('ohos-configure is currently only supported on Linux and Darwin.')
++        sys.exit(1)
++
++    native_root = resolve_native_sdk_root(sdk_root)
++    if native_root is None:
++        print('\033[91mError: \033[0mInvalid path to the OpenHarmony native SDK')
++        print('Expected llvm/bin/*-unknown-linux-ohos-clang under the SDK root.')
++        sys.exit(1)
++
++    try:
++        dest_cpu, triple, gyp_arch = map_ohos_arch(arch)
++    except KeyError:
++        print('\033[91mError: \033[0mInvalid target architecture, must be one of: '
++              'arm64, aarch64, armv7a, armv7, arm, x86_64, x64')
++        sys.exit(1)
++
++    wrap_arch = WRAPPER_ARCH[dest_cpu]
++    root = os.path.dirname(os.path.abspath(__file__))
++    # Generate wrapper + launchers under out/ (android_configure sets CC to NDK
++    # clang paths; OHOS needs a thin host-clang wrapper around the SDK sysroot).
++    toolchain_dir = os.path.join(root, 'out', 'ohos-toolchain')
++    os.makedirs(toolchain_dir, exist_ok=True)
++    wrapper_sh = os.path.join(toolchain_dir, 'ohos-clang-wrapper.sh')
++    with open(wrapper_sh, 'w', encoding='utf-8') as f:
++        f.write(OHOS_CLANG_WRAPPER_SH)
++    os.chmod(wrapper_sh, os.stat(wrapper_sh).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
++
++    launcher_dir = os.path.join(toolchain_dir, wrap_arch)
++    cc = _write_compiler_launcher(launcher_dir, 'ohos-clang', wrapper_sh, 'c', wrap_arch, native_root)
++    cxx = _write_compiler_launcher(launcher_dir, 'ohos-clang++', wrapper_sh, 'c++', wrap_arch, native_root)
++
++    llvm_bin = os.path.join(native_root, 'llvm', 'bin')
++    host_os = 'mac' if platform.system() == 'Darwin' else 'linux'
++
++    print(f'\033[92mInfo: \033[0mConfiguring OpenHarmony for dest-cpu={dest_cpu} '
++          f'(arch={arch}, triple={triple})...')
++    print('\033[92mInfo: \033[0mUsing host-clang wrapper → OHOS sysroot '
++          '(SDK clang alone is too old for current V8).')
++
++    env = os.environ.copy()
++    path_entries = env.get('PATH', '').split(os.pathsep)
++    host_llvm_bins = [
++        p for p in path_entries
++        if p and os.path.isdir(p) and os.path.isfile(os.path.join(p, 'llvm-ar'))
++        and os.path.abspath(p) != os.path.abspath(llvm_bin)
++    ]
++    # Prefer homebrew llvm tools on Darwin even if not already first on PATH.
++    for extra in ('/opt/homebrew/opt/llvm/bin', '/usr/local/opt/llvm/bin'):
++        if os.path.isfile(os.path.join(extra, 'llvm-ar')) and extra not in host_llvm_bins:
++            host_llvm_bins.insert(0, extra)
++
++    # Only put the OHOS SDK llvm/bin on PATH when its tools can execute on this
++    # host. Mounting a Darwin SDK into a Linux container leaves Mach-O binaries
++    # that produce "Exec format error" if they shadow host tools on PATH.
++    def _sdk_tools_runnable():
++        probe = os.path.join(llvm_bin, 'llvm-ar')
++        if not os.path.isfile(probe):
++            return False
++        try:
++            subprocess.run(
++                [probe, '--version'],
++                stdout=subprocess.DEVNULL,
++                stderr=subprocess.DEVNULL,
++                timeout=5,
++                check=False,
++            )
++            return True
++        except (OSError, subprocess.TimeoutExpired):
++            return False
++
++    path_prefix = [launcher_dir] + host_llvm_bins
++    if _sdk_tools_runnable():
++        path_prefix.append(llvm_bin)
++    # Drop the SDK llvm bin from the rest of PATH if it was already present.
++    filtered_path = [
++        p for p in path_entries
++        if p and os.path.abspath(p) != os.path.abspath(llvm_bin)
++    ]
++    env['PATH'] = os.pathsep.join(path_prefix + filtered_path)
++    env['OHOS_NATIVE_SDK'] = native_root
++    env['CC'] = cc
++    env['CXX'] = cxx
++    # Polyfill the incomplete OHOS libc++ C++20 surface (source_location,
++    # atomic_ref, make_unique_for_overwrite, ranges gate). Force-include it for
++    # target V8 gyp targets; Linux host tools use their complete libstdc++.
++    polyfill_inc = os.path.join(root, 'deps', 'ohos-polyfill', 'include')
++    if os.path.isdir(polyfill_inc):
++        for key, flags in (
++            ('CFLAGS', f'-I{polyfill_inc}'),
++            ('CXXFLAGS', f'-I{polyfill_inc} -include ohos_cxx20_compat.h'),
++        ):
++            cur = env.get(key, '')
++            for flag in flags.split():
++                if flag not in cur.split():
++                    cur = (cur + ' ' + flag).strip()
++            env[key] = cur
++
++    # Separate host toolset for generators (mkpeephole, icutools, …).
++    if platform.system() == 'Darwin':
++        # Prefer modern Homebrew clang for host (V8 needs ~clang 19 for
++        # consteval). Absolute paths so PATH cannot pick OHOS's clang++.
++        host_clang = None
++        host_clangxx = None
++        for prefix in ('/opt/homebrew/opt/llvm/bin', '/usr/local/opt/llvm/bin'):
++            c = os.path.join(prefix, 'clang')
++            cxx_host = os.path.join(prefix, 'clang++')
++            # Do not reuse `cxx` — it is the OHOS target launcher path.
++            if os.path.isfile(c) and os.path.isfile(cxx_host):
++                host_clang, host_clangxx = c, cxx_host
++                env['AR_host'] = env.get('AR_host') or os.path.join(prefix, 'llvm-ar')
++                break
++        env['CC_host'] = env.get('CC_host') or host_clang or '/usr/bin/clang'
++        env['CXX_host'] = env.get('CXX_host') or host_clangxx or '/usr/bin/clang++'
++        env['LINK_host'] = env.get('LINK_host') or env['CXX_host']
++        # Homebrew clang must link its own libc++ (provides __hash_memory etc.).
++        ld_host = env.get('LDFLAGS_host', '')
++        if host_clang and 'opt/llvm' in host_clang:
++            llvm_libcxx = os.path.join(os.path.dirname(host_clang), '..', 'lib', 'c++')
++            llvm_libcxx = os.path.abspath(llvm_libcxx)
++            if os.path.isdir(llvm_libcxx) and llvm_libcxx not in ld_host:
++                ld_host = f'{ld_host} -L{llvm_libcxx} -Wl,-rpath,{llvm_libcxx}'.strip()
++        if 'CoreFoundation' not in ld_host:
++            ld_host = (ld_host + ' -framework CoreFoundation').strip()
++        env['LDFLAGS_host'] = ld_host
++    else:
++        # Linux (and other) hosts: prefer modern clang for host tools (V8).
++        # Note: do not reuse the `cxx` name — it holds the OHOS target launcher.
++        host_clang = shutil.which('clang') or 'gcc'
++        host_clangxx = shutil.which('clang++') or 'g++'
++        # Prefer versioned clang-19+ if present.
++        for ver in ('19', '20', '21', '18'):
++            hc = shutil.which(f'clang-{ver}')
++            hxx = shutil.which(f'clang++-{ver}')
++            if hc and hxx:
++                host_clang, host_clangxx = hc, hxx
++                break
++        # Respect an explicit cross host-tool compiler. This is required for
++        # armv7: V8's host tools must use the same 32-bit pointer model as the
++        # target, but the build orchestrator can remain native arm64/x64.
++        if not env.get('CC_host'):
++            env['CC_host'] = (os.path.abspath(host_clang)
++                              if os.path.isfile(host_clang) else host_clang)
++        if not env.get('CXX_host'):
++            env['CXX_host'] = (os.path.abspath(host_clangxx)
++                               if os.path.isfile(host_clangxx) else host_clangxx)
++        env['LINK_host'] = env.get('LINK_host') or env['CXX_host']
++        # Current V8 host generators use atomic operations that Clang lowers
++        # to the Linux libatomic runtime. Keep this host-only: OHOS itself has
++        # no libatomic and the target wrapper uses SDK compiler-rt instead.
++        ld_host = env.get('LDFLAGS_host', '')
++        if '-latomic' not in shlex.split(ld_host):
++            env['LDFLAGS_host'] = f'{ld_host} -latomic'.strip()
++
++    def _validate_arm_host_toolchain():
++        """Require an executable ELF32 ARM host toolchain for armv7 V8.
++
++        Checking Python's pointer size is overly strict: a native 64-bit build
++        driver is safe when CC_host/CXX_host emit 32-bit ARM executables and
++        binfmt/QEMU can run the generated tools.
++        """
++        try:
++            cc_cmd = shlex.split(env['CC_host'])
++            macros = subprocess.run(
++                cc_cmd + ['-dM', '-E', '-x', 'c', '-'],
++                input='', text=True, stdout=subprocess.PIPE,
++                stderr=subprocess.PIPE, check=True,
++            ).stdout
++        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
++            print('\033[91mError: \033[0mCannot inspect armv7 CC_host: '
++                  f'{env.get("CC_host", "")} ({exc})')
++            sys.exit(1)
++        if '#define __arm__ 1' not in macros or '#define __aarch64__ 1' in macros:
++            print('\033[91mError: \033[0mOpenHarmony armv7a requires CC_host '
++                  'and CXX_host to produce 32-bit ARM V8 host tools.')
++            print('Set CC_host/CXX_host to an arm-linux-gnueabihf cross '
++                  'toolchain and enable binfmt/QEMU for generated tools.')
++            sys.exit(1)
++
++        with tempfile.TemporaryDirectory(prefix='node-ohos-arm-host-') as tmp:
++            source = os.path.join(tmp, 'probe.cc')
++            output = os.path.join(tmp, 'probe')
++            with open(source, 'w', encoding='utf-8') as probe:
++                probe.write('static_assert(sizeof(void*) == 4); '
++                            'int main() { return 0; }\n')
++            try:
++                subprocess.run(
++                    shlex.split(env['CXX_host']) + [source, '-o', output],
++                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
++                    check=True,
++                )
++                with open(output, 'rb') as executable:
++                    elf_ident = executable.read(5)
++                if elf_ident != b'\x7fELF\x01':
++                    raise RuntimeError('CXX_host output is not ELF32')
++                subprocess.run(
++                    [output], stdout=subprocess.DEVNULL,
++                    stderr=subprocess.PIPE, check=True,
++                )
++            except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
++                print('\033[91mError: \033[0marmv7 CXX_host must link ELF32 '
++                      f'ARM executables runnable through binfmt/QEMU ({exc})')
++                sys.exit(1)
++
++    if dest_cpu == 'arm':
++        _validate_arm_host_toolchain()
++
++    def _tool_runs(path):
++        """Return True if path is an executable that can start on this host.
++
++        Filters out e.g. Darwin Mach-O SDK tools mounted into a Linux container.
++        """
++        if not path or not os.path.isfile(path) or not os.access(path, os.X_OK):
++            return False
++        try:
++            # --version is supported by llvm-ar/nm/ranlib/strip and lld.
++            r = subprocess.run(
++                [path, '--version'],
++                stdout=subprocess.DEVNULL,
++                stderr=subprocess.DEVNULL,
++                timeout=5,
++                check=False,
++            )
++            # Some tools exit non-zero for --version but still executed.
++            return r.returncode in (0, 1) or r.returncode is None
++        except (OSError, subprocess.TimeoutExpired):
++            return False
++
++    def pick_tool(name):
++        # Prefer host llvm tools (correct OS/arch for this build machine).
++        for hb in host_llvm_bins:
++            candidate = os.path.join(hb, name)
++            if _tool_runs(candidate):
++                return candidate
++        found = shutil.which(name)
++        if found and _tool_runs(found):
++            return found
++        # Versioned host tools (Debian packages llvm-ar-19, etc.).
++        for ver in ('19', '20', '21', '18'):
++            found = shutil.which(f'{name}-{ver}')
++            if found and _tool_runs(found):
++                return found
++        # SDK tool only if it can actually execute (same host OS as SDK).
++        sdk_tool = os.path.join(llvm_bin, name)
++        if _tool_runs(sdk_tool):
++            return sdk_tool
++        return found  # may be None
++
++    for tool, name in (
++        ('AR', 'llvm-ar'),
++        ('RANLIB', 'llvm-ranlib'),
++        ('NM', 'llvm-nm'),
++        ('STRIP', 'llvm-strip'),
++        ('READELF', 'llvm-readelf'),
++    ):
++        path = pick_tool(name)
++        if path:
++            env[tool] = path
++
++    gyp_defines = [
++        f'target_arch={gyp_arch}',
++        f'v8_target_arch={gyp_arch}',
++        f'host_os={host_os}',
++        'OS=openharmony',
++        f'ohos_sdk_path={native_root}',
++    ]
++    env['GYP_DEFINES'] = ' '.join(gyp_defines)
++
++    configure_argv = [
++        './configure',
++        f'--dest-cpu={dest_cpu}',
++        '--dest-os=openharmony',
++        '--openssl-no-asm',
++        '--cross-compiling',
++    ]
++    # OHOS armv7 libc uses the base PCS; softfp retains the VFP instructions
++    # required by V8 without using the incompatible hard-float call ABI.
++    if dest_cpu == 'arm' and not any(
++        a.startswith('--with-arm-float-abi') for a in (extra_args or [])
++    ):
++        configure_argv.append('--with-arm-float-abi=softfp')
++    if dest_cpu == 'arm' and not any(
++        a.startswith('--with-arm-fpu') for a in (extra_args or [])
++    ):
++        configure_argv.append('--with-arm-fpu=vfpv3')
++    if extra_args:
++        configure_argv.extend(extra_args)
++
++    if dry_run:
++        print('CC=' + env['CC'])
++        print('CXX=' + env['CXX'])
++        print('CC_host=' + env.get('CC_host', ''))
++        print('CXX_host=' + env.get('CXX_host', ''))
++        if env.get('AR'):
++            print('AR=' + env['AR'])
++        if env.get('CXXFLAGS'):
++            print('CXXFLAGS=' + env['CXXFLAGS'])
++        print('GYP_DEFINES=' + env['GYP_DEFINES'])
++        print(' '.join(configure_argv))
++        return configure_argv
++
++    if not os.path.exists('./configure'):
++        print('\033[91mError: \033[0m./configure not found; run from the Node.js source root')
++        sys.exit(1)
++
++    # Persist env vars needed at make time into a small env file for convenience.
++    env_file = os.path.join(launcher_dir, 'build-env.sh')
++    with open(env_file, 'w', encoding='utf-8') as f:
++        f.write('# Source before make when building OpenHarmony node\n')
++        f.write(f'export OHOS_NATIVE_SDK={native_root!r}\n')
++        f.write(f'export CC={cc!r}\n')
++        f.write(f'export CXX={cxx!r}\n')
++        f.write(f"export CC_host={env['CC_host']!r}\n")
++        f.write(f"export CXX_host={env['CXX_host']!r}\n")
++        if env.get('AR_host'):
++            f.write(f"export AR_host={env['AR_host']!r}\n")
++        if env.get('AR'):
++            f.write(f"export AR={env['AR']!r}\n")
++        if env.get('CXXFLAGS'):
++            f.write(f"export CXXFLAGS={env['CXXFLAGS']!r}\n")
++        if env.get('CXXFLAGS_host'):
++            f.write(f"export CXXFLAGS_host={env['CXXFLAGS_host']!r}\n")
++        if env.get('LDFLAGS_host'):
++            f.write(f"export LDFLAGS_host={env['LDFLAGS_host']!r}\n")
++        if env.get('LDFLAGS'):
++            f.write(f"export LDFLAGS={env['LDFLAGS']!r}\n")
++        if env.get('CFLAGS'):
++            f.write(f"export CFLAGS={env['CFLAGS']!r}\n")
++        f.write(f"export PATH={launcher_dir!r}:\"$PATH\"\n")
++
++    result = subprocess.run(configure_argv, env=env)
++    if result.returncode != 0:
++        sys.exit(result.returncode)
++    print(f'\033[92mInfo: \033[0mTo rebuild later: source {env_file} && make -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)')
++    return configure_argv
++
++
++def main(argv=None):
++    argv = list(sys.argv[1:] if argv is None else argv)
++    dry_run = False
++    if '--dry-run' in argv:
++        dry_run = True
++        argv.remove('--dry-run')
++
++    if len(argv) < 2:
++        print('Usage: ./ohos-configure <path to OHOS native SDK> <target architecture> '
++              '[extra configure args...]')
++        print('       ./ohos-configure --dry-run <path to OHOS native SDK> <target architecture>')
++        print('Architectures: arm64, armv7a (or arm), x86_64 (or x64)')
++        sys.exit(1)
++
++    sdk_root = argv[0]
++    arch = argv[1]
++    extra = argv[2:]
++    configure(sdk_root, arch, extra_args=extra, dry_run=dry_run)
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/src/node_options.cc b/src/node_options.cc
+index 9ccad939f1..97ff8dc027 100644
+--- a/src/node_options.cc
++++ b/src/node_options.cc
+@@ -60,18 +60,32 @@ void DebugOptions::CheckOptions(std::vector<std::string>* errors,
+   }
+ 
+   using std::operator""sv;
+-  auto entries = std::views::split(inspect_publish_uid_string, ","sv);
+   inspect_publish_uid.console = false;
+   inspect_publish_uid.http = false;
+-  for (const auto& entry : entries) {
+-    std::string_view destination(entry.data(), entry.size());
+-    if (destination == "stderr"sv) {
+-      inspect_publish_uid.console = true;
+-    } else if (destination == "http"sv) {
+-      inspect_publish_uid.http = true;
+-    } else {
+-      errors->emplace_back("--inspect-publish-uid destination can be "
+-                           "stderr or http");
++  // std::views::split is unavailable on some OHOS libc++ packaging; split
++  // commas with a portable loop used for both paths.
++  {
++    std::string_view rest = inspect_publish_uid_string;
++    while (!rest.empty()) {
++      auto comma = rest.find(',');
++      std::string_view destination =
++          comma == std::string_view::npos ? rest : rest.substr(0, comma);
++      if (destination == "stderr"sv) {
++        inspect_publish_uid.console = true;
++      } else if (destination == "http"sv) {
++        inspect_publish_uid.http = true;
++      } else {
++        errors->emplace_back("--inspect-publish-uid destination can be "
++                             "stderr or http");
++      }
++      if (comma == std::string_view::npos) break;
++      rest.remove_prefix(comma + 1);
++      // split_view exposes a final empty field after a trailing delimiter.
++      if (rest.empty()) {
++        errors->emplace_back("--inspect-publish-uid destination can be "
++                             "stderr or http");
++        break;
++      }
+     }
+   }
+ }
+diff --git a/src/tracing/agent_legacy.cc b/src/tracing/agent_legacy.cc
+index c6c4a1e1ad..d7761fa189 100644
+--- a/src/tracing/agent_legacy.cc
++++ b/src/tracing/agent_legacy.cc
+@@ -262,12 +262,22 @@ void LegacyTracingAgent::StartTracing(const std::string& categories) {
+   // before.
+   if (tracing_file_writer_.id_ != LegacyTracingAgent::kDefaultHandleId) return;
+ 
+-  using std::operator""sv;
+-  auto parts = std::views::split(categories, ","sv);
+-
+   std::set<std::string> categories_set;
+-  for (const auto& s : parts) {
+-    categories_set.emplace(std::string(s.data(), s.size()));
++  // Portable comma-split (std::views::split missing on some OHOS libc++).
++  {
++    std::string_view rest = categories;
++    while (!rest.empty()) {
++      auto comma = rest.find(',');
++      auto part =
++          comma == std::string_view::npos ? rest : rest.substr(0, comma);
++      categories_set.emplace(part);
++      if (comma == std::string_view::npos) break;
++      rest.remove_prefix(comma + 1);
++      if (rest.empty()) {
++        categories_set.emplace();
++        break;
++      }
++    }
+   }
+ 
+   tracing_file_writer_ =
+diff --git a/test/abort/test-addon-uv-handle-leak.js b/test/abort/test-addon-uv-handle-leak.js
+index dad245ad61..c30bd30807 100644
+--- a/test/abort/test-addon-uv-handle-leak.js
++++ b/test/abort/test-addon-uv-handle-leak.js
+@@ -79,6 +79,7 @@ if (process.argv[2] === 'child') {
+   if (!(common.isFreeBSD ||
+         common.isAIX ||
+         common.isIBMi ||
++        common.isOpenHarmony ||
+         (common.isLinux && !isGlibc()) ||
+         common.isWindows)) {
+     assert(stderr.includes('ExampleOwnerClass'), stderr);
+diff --git a/test/addons/dlopen-ping-pong/test.js b/test/addons/dlopen-ping-pong/test.js
+index c3461d8bd2..e4e7e86a39 100644
+--- a/test/addons/dlopen-ping-pong/test.js
++++ b/test/addons/dlopen-ping-pong/test.js
+@@ -1,7 +1,7 @@
+ 'use strict';
+ const common = require('../../common');
+ 
+-if (common.isWindows)
++if (common.isWindows || common.isOpenHarmony)
+   common.skip('dlopen global symbol loading is not supported on this os.');
+ 
+ const assert = require('assert');
+diff --git a/test/addons/register-signal-handler/test.js b/test/addons/register-signal-handler/test.js
+index 145baf2da6..c78c8d1067 100644
+--- a/test/addons/register-signal-handler/test.js
++++ b/test/addons/register-signal-handler/test.js
+@@ -36,6 +36,11 @@ for (const raiseSignal of [ 'SIGABRT', 'SIGSEGV' ]) {
+     { reset: false, count: 1, stderr: [signo], code: 0, signal: null },
+     { reset: false, count: 2, stderr: [signo, signo], code: 0, signal: null },
+   ]) {
++    // OpenHarmony's libc/kernel currently ignores SA_RESETHAND (the same
++    // behavior is reproducible with a standalone sigaction(2) program). Keep
++    // exercising handler installation, but omit the unsupported reset case.
++    if (common.isOpenHarmony && reset && count === 2)
++      continue;
+     // We do not want to generate core files when running this test as an
+     // addon test. We require this file as an abort test as well, though,
+     // with ALLOW_CRASHES set.
+diff --git a/test/addons/worker-addon/test.js b/test/addons/worker-addon/test.js
+index 50191d183d..3179fc742f 100644
+--- a/test/addons/worker-addon/test.js
++++ b/test/addons/worker-addon/test.js
+@@ -34,7 +34,8 @@ switch (process.argv[2]) {
+ const glibc = process.report.getReport().header.glibcVersionRuntime;
+ assert(typeof glibc === 'string' || glibc === undefined, glibc);
+ 
+-const libcMayBeMusl = common.isLinux && glibc === undefined;
++const libcMayBeMusl = (common.isLinux || common.isOpenHarmony) &&
++                     glibc === undefined;
+ 
+ for (const { test, expected } of [
+   { test: 'worker', expected: [ 'ctor cleanup dtor ' ] },
+diff --git a/test/common/assertSnapshot.js b/test/common/assertSnapshot.js
+index c363ded73e..cdfeac0d91 100644
+--- a/test/common/assertSnapshot.js
++++ b/test/common/assertSnapshot.js
+@@ -128,13 +128,19 @@ function transformProjectRoot() {
+   const projectRoot = path.resolve(__dirname, '../..');
+   if (process.env.NODE_TEST_DIR) {
+     const testDir = realpathSync(process.env.NODE_TEST_DIR);
++    const relativeTestDir = path.relative(projectRoot, testDir);
+     // On Jenkins CI, the test dir may be overridden by `NODE_TEST_DIR`.
+     return transform(
+       transformPath(projectRoot, kProjectRoot),
+-      transformPath(testDir, `${kProjectRoot}/test`),
+       // TODO(legendecas): test-runner may print relative paths to the test relative to cwd.
+       // It will be better if we could distinguish them from the project root.
+-      transformPath(path.relative(projectRoot, testDir), 'test'),
++      // Do this as a literal replacement: transformPath also normalizes the
++      // relative name to a file URL, whose absolute suffix would match first.
++      (str) => str.replaceAll(relativeTestDir, 'test'),
++      // Replace the relative spelling first. Otherwise replacing an absolute
++      // testDir that occurs as its suffix leaves a "../../../..<project-root>"
++      // prefix behind.
++      transformPath(testDir, `${kProjectRoot}/test`),
+     );
+   }
+   return transformPath(projectRoot, kProjectRoot);
+@@ -190,8 +196,9 @@ async function assertSnapshot(actual, filename = process.argv[1]) {
+  * @returns {Promise<void>}
+  */
+ async function spawnAndAssert(filename, transform = (x) => x, { tty = false, ...options } = {}) {
+-  if (tty && common.isWindows) {
+-    test({ skip: 'Skipping pseudo-tty tests, as pseudo terminals are not available on Windows.' });
++  if (tty && (common.isWindows ||
++              (common.isOpenHarmony && !process.env.NODE_TEST_PSEUDO_TTY))) {
++    test({ skip: `Skipping pseudo-tty tests on ${process.platform}.` });
+     return;
+   }
+   let { flags } = common.parseTestMetadata(filename);
+@@ -199,10 +206,14 @@ async function spawnAndAssert(filename, transform = (x) => x, { tty = false, ...
+     flags = [...options.flags, ...flags];
+   }
+ 
+-  const executable = tty ? (process.env.PYTHON || 'python3') : process.execPath;
++  const executable = tty ?
++    (process.env.NODE_TEST_PSEUDO_TTY || process.env.PYTHON || 'python3') :
++    process.execPath;
+   const args =
+     tty ?
+-      [path.join(__dirname, '../..', 'tools/pseudo-tty.py'), process.execPath, ...flags, filename] :
++      (process.env.NODE_TEST_PSEUDO_TTY ?
++        [process.execPath, ...flags, filename] :
++        [path.join(__dirname, '../..', 'tools/pseudo-tty.py'), process.execPath, ...flags, filename]) :
+       [...flags, filename];
+   const { stdout, stderr } = await common.spawnPromisified(executable, args, options);
+   await assertSnapshot(transform(`${stdout}${stderr}`), filename);
+diff --git a/test/common/index.js b/test/common/index.js
+index 0f2d695bbc..2b7ecd97e8 100755
+--- a/test/common/index.js
++++ b/test/common/index.js
+@@ -161,6 +161,7 @@ const isFreeBSD = process.platform === 'freebsd';
+ const isOpenBSD = process.platform === 'openbsd';
+ const isLinux = process.platform === 'linux';
+ const isMacOS = process.platform === 'darwin';
++const isOpenHarmony = process.platform === 'openharmony';
+ const isASan = process.config.variables.asan === 1;
+ const isRiscv64 = process.arch === 'riscv64';
+ const isDebug = process.features.debug;
+@@ -303,6 +304,9 @@ function platformTimeout(ms) {
+     return multipliers.four * ms;
+   }
+ 
++  if (isOpenHarmony)
++    return multipliers.seven * ms;  // Tests may run under QEMU TCG
++
+   return ms;
+ }
+ 
+@@ -981,6 +985,7 @@ const common = {
+   isFreeBSD,
+   isLinux,
+   isOpenBSD,
++  isOpenHarmony,
+   isMacOS,
+   isPi,
+   isRiscv64,
+diff --git a/test/common/index.mjs b/test/common/index.mjs
+index a9704d83c2..b38b20f54f 100644
+--- a/test/common/index.mjs
++++ b/test/common/index.mjs
+@@ -28,6 +28,7 @@ const {
+   isInsideDirWithUnusualChars,
+   isLinux,
+   isOpenBSD,
++  isOpenHarmony,
+   isMacOS,
+   isRiscv64,
+   isSunOS,
+@@ -82,6 +83,7 @@ export {
+   isInsideDirWithUnusualChars,
+   isLinux,
+   isOpenBSD,
++  isOpenHarmony,
+   isMacOS,
+   isRiscv64,
+   isSunOS,
+diff --git a/test/fixtures/run-script/node_modules/.bin/positional-args b/test/fixtures/run-script/node_modules/.bin/positional-args
+index 18c7bfa0e4..1739ce69c9 100755
+--- a/test/fixtures/run-script/node_modules/.bin/positional-args
++++ b/test/fixtures/run-script/node_modules/.bin/positional-args
+@@ -1,3 +1,3 @@
+-#!/bin/bash
++#!/bin/sh
+ echo "Arguments: '$@'"
+ echo "The total number of arguments is: $#"
+diff --git a/test/parallel/test-child-process-default-options.js b/test/parallel/test-child-process-default-options.js
+index 39f90deaeb..946bfe5457 100644
+--- a/test/parallel/test-child-process-default-options.js
++++ b/test/parallel/test-child-process-default-options.js
+@@ -20,7 +20,8 @@
+ // USE OR OTHER DEALINGS IN THE SOFTWARE.
+ 
+ 'use strict';
+-const { isWindows } = require('../common');
++const common = require('../common');
++const { isWindows } = common;
+ const assert = require('assert');
+ 
+ const spawn = require('child_process').spawn;
+@@ -32,7 +33,7 @@ let child;
+ if (isWindows) {
+   child = spawn('cmd.exe', ['/c', 'set'], {});
+ } else {
+-  child = spawn('/usr/bin/env', [], {});
++  child = spawn(common.isOpenHarmony ? '/bin/env' : '/usr/bin/env', [], {});
+ }
+ 
+ let response = '';
+diff --git a/test/parallel/test-child-process-env.js b/test/parallel/test-child-process-env.js
+index f9815ff015..4b839f4689 100644
+--- a/test/parallel/test-child-process-env.js
++++ b/test/parallel/test-child-process-env.js
+@@ -22,6 +22,7 @@
+ 'use strict';
+ const {
+   isWindows,
++  isOpenHarmony,
+   mustCall,
+   mustCallAtLeast,
+ } = require('../common');
+@@ -48,7 +49,7 @@ let child;
+ if (isWindows) {
+   child = spawn('cmd.exe', ['/c', 'set'], { env });
+ } else {
+-  child = spawn('/usr/bin/env', [], { env });
++  child = spawn(isOpenHarmony ? '/bin/env' : '/usr/bin/env', [], { env });
+ }
+ 
+ 
+diff --git a/test/parallel/test-child-process-exec-env.js b/test/parallel/test-child-process-exec-env.js
+index f515643619..d2af9c090b 100644
+--- a/test/parallel/test-child-process-exec-env.js
++++ b/test/parallel/test-child-process-exec-env.js
+@@ -20,7 +20,8 @@
+ // USE OR OTHER DEALINGS IN THE SOFTWARE.
+ 
+ 'use strict';
+-const { isWindows } = require('../common');
++const common = require('../common');
++const { isWindows } = common;
+ const assert = require('assert');
+ const exec = require('child_process').exec;
+ const debug = require('util').debuglog('test');
+@@ -44,7 +45,8 @@ function after(err, stdout, stderr) {
+ }
+ 
+ if (!isWindows) {
+-  child = exec('/usr/bin/env', { env: { 'HELLO': 'WORLD' } }, after);
++  const env = common.isOpenHarmony ? '/bin/env' : '/usr/bin/env';
++  child = exec(env, { env: { 'HELLO': 'WORLD' } }, after);
+ } else {
+   child = exec('set',
+                { env: { ...process.env, 'HELLO': 'WORLD' } },
+diff --git a/test/parallel/test-child-process-exec-timeout-expire.js b/test/parallel/test-child-process-exec-timeout-expire.js
+index 0fd4f85cbc..4d500071dd 100644
+--- a/test/parallel/test-child-process-exec-timeout-expire.js
++++ b/test/parallel/test-child-process-exec-timeout-expire.js
+@@ -29,10 +29,18 @@ cp.exec(cmd, {
+ 
+   let sigterm = 'SIGTERM';
+   assert.strictEqual(err.killed, true);
+-  // TODO OpenBSD returns a null signal and 143 for code
++  // OpenBSD returns null signal and 143 for code. OpenHarmony QEMU guests may
++  // report either Linux-style (code null + SIGTERM) or shell-style 143 with a
++  // null signal depending on how the timeout kill is delivered via HDC/exec.
+   if (common.isOpenBSD) {
+     assert.strictEqual(err.code, 143);
+     sigterm = null;
++  } else if (common.isOpenHarmony) {
++    if (err.code === 143) {
++      sigterm = null;
++    } else {
++      assert.strictEqual(err.code, null);
++    }
+   } else {
+     assert.strictEqual(err.code, null);
+   }
+diff --git a/test/parallel/test-child-process-set-blocking.js b/test/parallel/test-child-process-set-blocking.js
+index 6dcfa93141..9db37c7ab5 100644
+--- a/test/parallel/test-child-process-set-blocking.js
++++ b/test/parallel/test-child-process-set-blocking.js
+@@ -26,8 +26,12 @@ const ch = require('child_process');
+ 
+ const SIZE = 100000;
+ const python = process.env.PYTHON || (common.isWindows ? 'python' : 'python3');
++const executable = common.isOpenHarmony ? process.execPath : python;
++const args = common.isOpenHarmony ?
++  ['-e', `process.stdout.write('C'.repeat(${SIZE}))`] :
++  ['-c', `print(${SIZE} * "C")`];
+ 
+-const cp = ch.spawn(python, ['-c', `print(${SIZE} * "C")`], {
++const cp = ch.spawn(executable, args, {
+   stdio: 'inherit'
+ });
+ 
+diff --git a/test/parallel/test-child-process-spawn-event.js b/test/parallel/test-child-process-spawn-event.js
+index c025d86286..8b33691129 100644
+--- a/test/parallel/test-child-process-spawn-event.js
++++ b/test/parallel/test-child-process-spawn-event.js
+@@ -17,7 +17,7 @@ function mustCallAfterSpawn() {
+ 
+ subprocess.on('error', common.mustNotCall());
+ subprocess.on('spawn', common.mustCall());
+-subprocess.stdout.on('data', mustCallAfterSpawn());
++subprocess.stdout.on('data', common.mustCallAtLeast(() => assert.ok(didSpawn)));
+ subprocess.stdout.on('end', mustCallAfterSpawn());
+ subprocess.stdout.on('close', mustCallAfterSpawn());
+ subprocess.stderr.on('data', common.mustNotCall());
+diff --git a/test/parallel/test-dgram-bind-fd.js b/test/parallel/test-dgram-bind-fd.js
+index daf7f8064b..5278108615 100644
+--- a/test/parallel/test-dgram-bind-fd.js
++++ b/test/parallel/test-dgram-bind-fd.js
+@@ -77,7 +77,7 @@ const BUFFER_SIZE = 4096;
+         const sendBufferSize = socket.getSendBufferSize();
+ 
+         // note: linux will double the buffer size
+-        const expectedBufferSize = common.isLinux ?
++        const expectedBufferSize = (common.isLinux || common.isOpenHarmony) ?
+           BUFFER_SIZE * 2 : BUFFER_SIZE;
+         assert.strictEqual(recvBufferSize, expectedBufferSize);
+         assert.strictEqual(sendBufferSize, expectedBufferSize);
+diff --git a/test/parallel/test-dgram-send-cb-quelches-error.js b/test/parallel/test-dgram-send-cb-quelches-error.js
+index 106d2870c2..2ea40184da 100644
+--- a/test/parallel/test-dgram-send-cb-quelches-error.js
++++ b/test/parallel/test-dgram-send-cb-quelches-error.js
+@@ -7,8 +7,12 @@ const dns = require('dns');
+ 
+ const socket = dgram.createSocket('udp4');
+ const buffer = Buffer.from('gary busey');
++// Some OpenHarmony images use a DNS fake-IP proxy which resolves even reserved
++// names. The DNS root is still guaranteed not to resolve to a host address.
++const missingName = common.isOpenHarmony ? '.' : 'dne.example.com';
+ 
+-dns.setServers([]);
++if (!common.isOpenHarmony)
++  dns.setServers([]);
+ 
+ socket.once('error', onEvent);
+ 
+@@ -18,13 +22,14 @@ socket.once('error', onEvent);
+ //   if a callback that handles error is present
+ // * error is emitted if a callback with no argument is passed
+ socket.send(buffer, 0, buffer.length, 100,
+-            'dne.example.com', mustCall(callbackOnly));
++            missingName, mustCall(callbackOnly));
+ 
+ function callbackOnly(err) {
+   assert.ok(err);
+   socket.removeListener('error', onEvent);
+   socket.on('error', mustCall(onError));
+-  socket.send(buffer, 0, buffer.length, 100, 'dne.invalid');
++  socket.send(buffer, 0, buffer.length, 100,
++              common.isOpenHarmony ? '.' : 'dne.invalid');
+ }
+ 
+ function onEvent(err) {
+diff --git a/test/parallel/test-dgram-socket-buffer-size.js b/test/parallel/test-dgram-socket-buffer-size.js
+index fcc492a958..1c84042097 100644
+--- a/test/parallel/test-dgram-socket-buffer-size.js
++++ b/test/parallel/test-dgram-socket-buffer-size.js
+@@ -114,7 +114,8 @@ function getExpectedError(type) {
+     socket.setSendBufferSize(10000);
+ 
+     // note: linux will double the buffer size
+-    const expectedBufferSize = common.isLinux ? 20000 : 10000;
++    const expectedBufferSize = (common.isLinux || common.isOpenHarmony) ?
++      20000 : 10000;
+     assert.strictEqual(socket.getRecvBufferSize(), expectedBufferSize);
+     assert.strictEqual(socket.getSendBufferSize(), expectedBufferSize);
+     socket.close();
+diff --git a/test/parallel/test-fs-write-sigxfsz.js b/test/parallel/test-fs-write-sigxfsz.js
+index d5290d7d84..61f1bbdeb0 100644
+--- a/test/parallel/test-fs-write-sigxfsz.js
++++ b/test/parallel/test-fs-write-sigxfsz.js
+@@ -14,13 +14,27 @@ if (common.isWindows)
+ if (process.config.variables.node_shared)
+   common.skip('SIGXFSZ signal handler not installed in shared library mode');
+ 
++if (common.isOpenHarmony && !process.env.NODE_TEST_RLIMIT_EXEC)
++  common.skip('requires the OpenHarmony rlimit-exec test helper');
++
+ if (process.argv[2] === 'child') {
+   const filename = tmpdir.resolve('efbig.txt');
+   tmpdir.refresh();
+   fs.writeFileSync(filename, '.'.repeat(1 << 16));  // Exceeds RLIMIT_FSIZE.
+ } else {
+-  const [cmd, opts] = common.escapePOSIXShell`ulimit -f 1 && "${process.execPath}" "${__filename}" child`;
+-  const result = child_process.spawnSync('/bin/sh', ['-c', cmd], opts);
++  let result;
++  if (common.isOpenHarmony) {
++    result = child_process.spawnSync(process.env.NODE_TEST_RLIMIT_EXEC, [
++      'fsize',
++      '512',
++      process.execPath,
++      __filename,
++      'child',
++    ]);
++  } else {
++    const [cmd, opts] = common.escapePOSIXShell`ulimit -f 1 && "${process.execPath}" "${__filename}" child`;
++    result = child_process.spawnSync('/bin/sh', ['-c', cmd], opts);
++  }
+   const haystack = result.stderr.toString();
+   const needle = 'Error: EFBIG: file too large, write';
+   const ok = haystack.includes(needle);
+diff --git a/test/parallel/test-http2-invalid-last-stream-id.js b/test/parallel/test-http2-invalid-last-stream-id.js
+index c6e4e78dfb..55d626e8b3 100644
+--- a/test/parallel/test-http2-invalid-last-stream-id.js
++++ b/test/parallel/test-http2-invalid-last-stream-id.js
+@@ -13,7 +13,9 @@ async function sendInvalidLastStreamId(server) {
+   const client = new net.Socket();
+ 
+   const address = server.address();
+-  if (!common.hasIPv6 && address.family === 'IPv6') {
++  if (common.isOpenHarmony) {
++    client.connect(address.port, address.address);
++  } else if (!common.hasIPv6 && address.family === 'IPv6') {
+     // Necessary to pass CI running inside containers.
+     client.connect(address.port);
+   } else {
+diff --git a/test/parallel/test-http2-premature-close.js b/test/parallel/test-http2-premature-close.js
+index df30c42918..00dba57497 100644
+--- a/test/parallel/test-http2-premature-close.js
++++ b/test/parallel/test-http2-premature-close.js
+@@ -11,7 +11,9 @@ async function requestAndClose(server) {
+   const client = new net.Socket();
+ 
+   const address = server.address();
+-  if (!common.hasIPv6 && address.family === 'IPv6') {
++  if (common.isOpenHarmony) {
++    client.connect(address.port, address.address);
++  } else if (!common.hasIPv6 && address.family === 'IPv6') {
+     // Necessary to pass CI running inside containers.
+     client.connect(address.port);
+   } else {
+diff --git a/test/parallel/test-listen-fd-ebadf.js b/test/parallel/test-listen-fd-ebadf.js
+index 351500be28..9e8f554e83 100644
+--- a/test/parallel/test-listen-fd-ebadf.js
++++ b/test/parallel/test-listen-fd-ebadf.js
+@@ -42,5 +42,10 @@ net.createServer(common.mustNotCall()).listen({ fd: invalidFd })
+   .on('error', common.mustCall(onError));
+ 
+ function onError(ex) {
+-  assert.strictEqual(ex.code, 'EINVAL');
++  // OpenHarmony returns ENOTSOCK for non-socket fds; Linux returns EINVAL.
++  if (common.isOpenHarmony) {
++    assert.ok(ex.code === 'EINVAL' || ex.code === 'ENOTSOCK', ex.code);
++  } else {
++    assert.strictEqual(ex.code, 'EINVAL');
++  }
+ }
+diff --git a/test/parallel/test-net-autoselectfamily.js b/test/parallel/test-net-autoselectfamily.js
+index 0fdac23a6f..6a96164bdb 100644
+--- a/test/parallel/test-net-autoselectfamily.js
++++ b/test/parallel/test-net-autoselectfamily.js
+@@ -65,14 +65,21 @@ const autoSelectFamilyAttemptTimeout = common.defaultAutoSelectFamilyAttemptTime
+ 
+   ipv4Server.listen(0, '127.0.0.1', common.mustCall(() => {
+     const port = ipv4Server.address().port;
++    // QEMU user networking can synthesize successful connections for public
++    // addresses. Unbound loopback addresses exercise the same fallback order
++    // deterministically on OpenHarmony.
++    const addresses = common.isOpenHarmony ? [
++      '::2', '::3', '::1',
++      '127.0.0.2', '127.0.0.3', '127.0.0.1',
++    ] : [
++      '2606:4700::6810:85e5', '2606:4700::6810:84e5', '::1',
++      '104.20.22.46', '104.20.23.46', '127.0.0.1',
++    ];
+ 
+     const connection = createConnection({
+       host: 'example.org',
+       port: port,
+-      lookup: createMockedLookup(
+-        '2606:4700::6810:85e5', '2606:4700::6810:84e5', '::1',
+-        '104.20.22.46', '104.20.23.46', '127.0.0.1',
+-      ),
++      lookup: createMockedLookup(...addresses),
+       autoSelectFamily: true,
+       autoSelectFamilyAttemptTimeout,
+     });
+@@ -83,7 +90,14 @@ const autoSelectFamilyAttemptTimeout = common.defaultAutoSelectFamilyAttemptTime
+     connection.on('ready', common.mustCall(() => {
+       assert.deepStrictEqual(
+         connection.autoSelectFamilyAttemptedAddresses,
+-        [
++        common.isOpenHarmony ? [
++          `::2:${port}`,
++          `127.0.0.2:${port}`,
++          `::3:${port}`,
++          `127.0.0.3:${port}`,
++          `::1:${port}`,
++          `127.0.0.1:${port}`,
++        ] : [
+           `2606:4700::6810:85e5:${port}`,
+           `104.20.22.46:${port}`,
+           `2606:4700::6810:84e5:${port}`,
+diff --git a/test/parallel/test-net-socket-connect-without-cb.js b/test/parallel/test-net-socket-connect-without-cb.js
+index 274083eb29..f24543c9c5 100644
+--- a/test/parallel/test-net-socket-connect-without-cb.js
++++ b/test/parallel/test-net-socket-connect-without-cb.js
+@@ -17,7 +17,9 @@ const server = net.createServer(common.mustCall(function(conn) {
+   }));
+ 
+   const address = server.address();
+-  if (!common.hasIPv6 && address.family === 'IPv6') {
++  if (common.isOpenHarmony) {
++    client.connect(address.port, address.address);
++  } else if (!common.hasIPv6 && address.family === 'IPv6') {
+     // Necessary to pass CI running inside containers.
+     client.connect(address.port);
+   } else {
+diff --git a/test/parallel/test-ohos-configure-arch-map.js b/test/parallel/test-ohos-configure-arch-map.js
+new file mode 100644
+index 0000000000..d9ece802c2
+--- /dev/null
++++ b/test/parallel/test-ohos-configure-arch-map.js
+@@ -0,0 +1,124 @@
++'use strict';
++// Validates the shipped OpenHarmony cross-configure helper: arch → dest-cpu
++// mapping, SDK clang triple selection, OpenSSL gypi coverage, and docs.
++// Drives ohos_configure.py (the same module used by ./ohos-configure).
++const common = require('../common');
++const assert = require('assert');
++const path = require('path');
++const { spawnSync } = require('child_process');
++const fs = require('fs');
++
++const root = path.resolve(__dirname, '../..');
++const helper = path.join(root, 'ohos_configure.py');
++assert.ok(fs.existsSync(helper), 'ohos_configure.py must exist at source root');
++
++// Map unit needs python3 (absent on stock OHOS QEMU images). Structural
++// checks below still run without python.
++const hasPython = spawnSync('python3', ['-c', 'print(1)'], { encoding: 'utf8' });
++if (hasPython.status === 0) {
++  const py = spawnSync('python3', ['-c', `
++import sys
++sys.path.insert(0, ${JSON.stringify(root)})
++import ohos_configure as oc
++
++# Canonical three arches from the OpenHarmony multi-arch support objective.
++cases = {
++    'arm64': ('arm64', 'aarch64-unknown-linux-ohos', 'arm64'),
++    'armv7a': ('arm', 'armv7-unknown-linux-ohos', 'arm'),
++    'x86_64': ('x64', 'x86_64-unknown-linux-ohos', 'x64'),
++}
++for arch, expected in cases.items():
++    got = oc.map_ohos_arch(arch)
++    assert got == expected, (arch, got, expected)
++
++# Aliases must resolve to the same dest-cpu / triple.
++assert oc.map_ohos_arch('aarch64')[0] == 'arm64'
++assert oc.map_ohos_arch('arm')[0] == 'arm'
++assert oc.map_ohos_arch('x64')[0] == 'x64'
++
++try:
++    oc.map_ohos_arch('mips')
++    raise SystemExit('expected KeyError for unsupported arch')
++except KeyError:
++    pass
++
++for arch, (dest_cpu, triple, gyp_arch) in cases.items():
++    assert triple.endswith('-ohos')
++    assert gyp_arch in ('arm64', 'arm', 'x64')
++    assert dest_cpu in ('arm64', 'arm', 'x64')
++
++print('ok')
++`], {
++    encoding: 'utf8',
++    cwd: root,
++  });
++
++  if (py.status !== 0) {
++    console.error(py.stdout);
++    console.error(py.stderr);
++  }
++  assert.strictEqual(py.status, 0, `ohos_configure map test failed: ${py.stderr}`);
++  assert.match(py.stdout, /ok/);
++}
++
++// Structural: OpenSSL no-asm gypi must list openharmony for arm, arm64, and x64.
++// On bare OHOS QEMU guests only a partial source tree may be present.
++const noAsmPath = path.join(root, 'deps/openssl/openssl_no_asm.gypi');
++if (!fs.existsSync(noAsmPath)) {
++  common.skip('full Node source tree (openssl gypi) not on guest');
++}
++const noAsm = fs.readFileSync(noAsmPath, 'utf8');
++
++assert.match(
++  noAsm,
++  /target_arch=="arm" and OS in \("linux", "android", "openharmony"\)/,
++  'openssl_no_asm must include openharmony for arm',
++);
++assert.match(
++  noAsm,
++  /target_arch=="x64" and OS in \("linux", "openharmony"\)/,
++  'openssl_no_asm must include openharmony for x64',
++);
++assert.match(
++  noAsm,
++  /target_arch=="arm64" and OS in \("linux", "android", "openharmony"\)/,
++  'openssl_no_asm must include openharmony for arm64',
++);
++
++// Structural: BUILDING.md documents all three OpenHarmony arches.
++const building = fs.readFileSync(path.join(root, 'BUILDING.md'), 'utf8');
++assert.match(building, /OpenHarmony\s+\|\s+arm64/);
++assert.match(building, /OpenHarmony\s+\|\s+armv7a/);
++assert.match(building, /OpenHarmony\s+\|\s+x86\\?_64/);
++assert.match(building, /ohos-configure/);
++
++// Structural: shipped ohos-configure launcher exists and loads ohos_configure.
++const launcher = path.join(root, 'ohos-configure');
++assert.ok(fs.existsSync(launcher));
++const launcherBody = fs.readFileSync(launcher, 'utf8');
++assert.match(launcherBody, /import ohos_configure/);
++assert.match(launcherBody, /python3/);
++
++// OHOS armv7 libc uses the base PCS. hard-float silently corrupts libm calls
++// such as llround(double), so the target launcher must select softfp + VFPv3.
++const helperBody = fs.readFileSync(helper, 'utf8');
++assert.match(helperBody, /-mfloat-abi=softfp/);
++assert.match(helperBody, /--with-arm-float-abi=softfp/);
++assert.doesNotMatch(helperBody, /-mfloat-abi=hard/);
++
++// The armv7 mksnapshot executable is a Linux hard-float host tool, but it must
++// emit builtins that call OHOS target C++ code with the softfp/base PCS.
++const v8Gyp = fs.readFileSync(
++  path.join(root, 'tools/v8_gypfiles/v8.gyp'),
++  'utf8',
++);
++assert.match(v8Gyp, /OS=="openharmony" and v8_target_arch=="arm"/);
++assert.match(v8Gyp, /'--mfloat-abi=softfp'/);
++
++// Structural: OHOS C++20 polyfill for incomplete SDK libc++.
++const polyfill = path.join(root, 'deps/ohos-polyfill/include/source_location');
++assert.ok(fs.existsSync(polyfill), 'source_location polyfill must exist');
++const polyBody = fs.readFileSync(polyfill, 'utf8');
++assert.match(polyBody, /namespace std/);
++assert.match(polyBody, /source_location/);
++assert.match(polyBody, /__builtin_FILE/);
+diff --git a/test/parallel/test-ohos-platform-identity.js b/test/parallel/test-ohos-platform-identity.js
+new file mode 100644
+index 0000000000..dbe12a954f
+--- /dev/null
++++ b/test/parallel/test-ohos-platform-identity.js
+@@ -0,0 +1,73 @@
++'use strict';
++// On OpenHarmony builds, process.platform must report "openharmony" and
++// process.arch must be one of the three supported CPU identities. Also smoke
++// crypto + fs on a writable path with content assertions.
++const common = require('../common');
++const assert = require('assert');
++const fs = require('fs');
++const path = require('path');
++const net = require('net');
++const { spawnSync } = require('child_process');
++const tmpdir = require('../common/tmpdir');
++
++if (process.platform !== 'openharmony') {
++  common.skip('OpenHarmony-only platform identity and core smoke checks');
++}
++if (!common.hasCrypto)
++  common.skip('missing crypto');
++const crypto = require('crypto');
++
++assert.strictEqual(process.platform, 'openharmony');
++assert.ok(
++  ['arm64', 'arm', 'x64'].includes(process.arch),
++  `unexpected process.arch on OpenHarmony: ${process.arch}`,
++);
++
++// armv7 snapshot builtins must use the target's softfp calling convention.
++// A hard-float host mksnapshot otherwise corrupts double arguments passed to
++// C++ helpers (Math.pow is a compact, deterministic regression check).
++assert.strictEqual(Math.pow(2, 16), 65536);
++assert.strictEqual(new Response().status, 200);
++
++// Known SHA-256("ohos-node") — baked constant, not re-derived from the same path only.
++const knownDigest =
++  '6ba496b84d95606cbea1bf1191a58b2b08eeb2a391766c2a018361124cd2753c';
++const digest = crypto.createHash('sha256').update('ohos-node').digest('hex');
++assert.strictEqual(digest, knownDigest);
++
++// FS write/read round-trip in tmpdir.
++tmpdir.refresh();
++const file = path.join(tmpdir.path, 'ohos-smoke.txt');
++fs.writeFileSync(file, `hello-${process.arch}`);
++assert.strictEqual(fs.readFileSync(file, 'utf8'), `hello-${process.arch}`);
++
++// child_process: spawn the same node binary and assert arch string content.
++const out = spawnSync(
++  process.execPath,
++  ['-p', 'process.version + " " + process.arch + " " + process.platform'],
++  { encoding: 'utf8' },
++);
++assert.strictEqual(out.status, 0, out.stderr);
++assert.match(out.stdout, new RegExp(` ${process.arch} openharmony`));
++assert.ok(out.stdout.includes(process.version));
++
++// Localhost TCP listen/connect round-trip with payload check.
++const server = net.createServer(common.mustCall((socket) => {
++  socket.on('data', common.mustCallAtLeast((buf) => {
++    socket.end(Buffer.concat([Buffer.from('echo:'), buf]));
++  }));
++}));
++
++server.listen(0, '127.0.0.1', common.mustCall(() => {
++  const { port } = server.address();
++  const client = net.connect(port, '127.0.0.1', common.mustCall(() => {
++    client.write('ping');
++  }));
++  let data = '';
++  client.setEncoding('utf8');
++  client.on('data', (chunk) => { data += chunk; });
++  client.on('end', common.mustCall(() => {
++    assert.strictEqual(data, 'echo:ping');
++    server.close();
++  }));
++}));
+diff --git a/test/parallel/test-process-constants-noatime.js b/test/parallel/test-process-constants-noatime.js
+index bd1a848ed7..fbaa980246 100644
+--- a/test/parallel/test-process-constants-noatime.js
++++ b/test/parallel/test-process-constants-noatime.js
+@@ -4,7 +4,8 @@ const common = require('../common');
+ const assert = require('assert');
+ const constants = require('fs').constants;
+ 
+-if (common.isLinux) {
++// OpenHarmony is Linux-like and exposes O_NOATIME like Linux.
++if (common.isLinux || common.isOpenHarmony) {
+   assert('O_NOATIME' in constants);
+   assert.strictEqual(constants.O_NOATIME, 0x40000);
+ } else {
+diff --git a/test/parallel/test-process-euid-egid.js b/test/parallel/test-process-euid-egid.js
+index 3f4934233a..200df17603 100644
+--- a/test/parallel/test-process-euid-egid.js
++++ b/test/parallel/test-process-euid-egid.js
+@@ -2,6 +2,10 @@
+ 
+ const common = require('../common');
+ const assert = require('assert');
++const unprivilegedUser = common.isOpenHarmony ?
++  (process.getuid() === 2000 ? 'system' : 'shell') : 'nobody';
++const unprivilegedGroup = common.isOpenHarmony ?
++  (process.getgid() === 2000 ? 'system' : 'shell') : 'nobody';
+ 
+ const { isMainThread } = require('worker_threads');
+ 
+@@ -43,11 +47,11 @@ if (process.getuid() !== 0) {
+   process.geteuid();
+ 
+   assert.throws(() => {
+-    process.setegid('nobody');
++    process.setegid(unprivilegedGroup);
+   }, /(?:EPERM, .+|Group identifier does not exist: nobody)$/);
+ 
+   assert.throws(() => {
+-    process.seteuid('nobody');
++    process.seteuid(unprivilegedUser);
+   }, /^Error: (?:EPERM, .+|User identifier does not exist: nobody)$/);
+ 
+   return;
+@@ -56,7 +60,7 @@ if (process.getuid() !== 0) {
+ // If we are running as super user...
+ const oldgid = process.getegid();
+ try {
+-  process.setegid('nobody');
++  process.setegid(unprivilegedGroup);
+ } catch (err) {
+   if (err.message !== 'Group identifier does not exist: nobody') {
+     throw err;
+@@ -68,6 +72,6 @@ const newgid = process.getegid();
+ assert.notStrictEqual(newgid, oldgid);
+ 
+ const olduid = process.geteuid();
+-process.seteuid('nobody');
++process.seteuid(unprivilegedUser);
+ const newuid = process.geteuid();
+ assert.notStrictEqual(newuid, olduid);
+diff --git a/test/parallel/test-tcp-wrap-listen.js b/test/parallel/test-tcp-wrap-listen.js
+index 367b3bb426..d4bd64ebae 100644
+--- a/test/parallel/test-tcp-wrap-listen.js
++++ b/test/parallel/test-tcp-wrap-listen.js
+@@ -86,7 +86,9 @@ server.onconnection = common.mustCall((err, client) => {
+ 
+ const net = require('net');
+ 
+-const c = net.createConnection(port);
++const c = common.isOpenHarmony ?
++  net.createConnection(port.port, common.hasIPv6 ? '::1' : '127.0.0.1') :
++  net.createConnection(port);
+ 
+ c.on('connect', common.mustCall(() => { c.end('hello world'); }));
+ 
+diff --git a/test/sequential/test-child-process-execsync.js b/test/sequential/test-child-process-execsync.js
+index a7f28b79f4..bf07b7389d 100644
+--- a/test/sequential/test-child-process-execsync.js
++++ b/test/sequential/test-child-process-execsync.js
+@@ -52,7 +52,8 @@ let caught = false;
+ let ret, err;
+ const start = Date.now();
+ try {
+-  const cmd = `"${common.isWindows ? process.execPath : '$NODE'}" -e "setTimeout(function(){}, ${SLEEP});"`;
++  const exec = common.isOpenHarmony ? 'exec ' : '';
++  const cmd = `${exec}"${common.isWindows ? process.execPath : '$NODE'}" -e "setTimeout(function(){}, ${SLEEP});"`;
+   ret = execSync(cmd, { env: { ...process.env, NODE: process.execPath }, timeout: TIMER });
+ } catch (e) {
+   caught = true;
+diff --git a/test/sequential/test-fs-watch.js b/test/sequential/test-fs-watch.js
+index 8db27a79e3..62dba5c547 100644
+--- a/test/sequential/test-fs-watch.js
++++ b/test/sequential/test-fs-watch.js
+@@ -37,6 +37,7 @@ if (!isMainThread) {
+ 
+ const expectFilePath = common.isWindows ||
+                        common.isLinux ||
++                       common.isOpenHarmony ||
+                        common.isMacOS ||
+                        common.isAIX;
+ 
+diff --git a/test/sequential/test-http-server-keep-alive-timeout-slow-client-headers.js b/test/sequential/test-http-server-keep-alive-timeout-slow-client-headers.js
+index 453831ecba..070011bc41 100644
+--- a/test/sequential/test-http-server-keep-alive-timeout-slow-client-headers.js
++++ b/test/sequential/test-http-server-keep-alive-timeout-slow-client-headers.js
+@@ -9,7 +9,8 @@ const server = http.createServer(common.mustCall((req, res) => {
+   res.end();
+ }, 2));
+ 
+-server.keepAliveTimeout = common.platformTimeout(100);
++const keepAliveTimeout = common.platformTimeout(100);
++server.keepAliveTimeout = keepAliveTimeout;
+ 
+ server.listen(0, common.mustCall(() => {
+   const port = server.address().port;
+@@ -38,18 +39,19 @@ server.listen(0, common.mustCall(() => {
+     setTimeout(() => {
+       socket.write('Connection: keep-alive\r\n' +
+                    '\r\n');
+-    }, common.platformTimeout(300));
++    }, keepAliveTimeout + 200);
+ 
+     function onData(chunk) {
+       response += chunk;
+-      if (chunk.includes('\r\n')) {
++      if (response.includes('\r\n\r\n')) {
+         socket.removeListener('data', onData);
+         onHeaders();
+       }
+     }
+ 
+     function onHeaders() {
+-      assert.ok(response.includes('HTTP/1.1 200 OK\r\n'));
++      assert.ok(response.includes('HTTP/1.1 200 OK\r\n'),
++                `Unexpected response: ${JSON.stringify(response)}`);
+       assert.ok(response.includes('Connection: keep-alive\r\n'));
+       callback();
+     }
+diff --git a/test/sequential/test-watch-mode-worker.mjs b/test/sequential/test-watch-mode-worker.mjs
+index 330ecbeddf..5f726a61db 100644
+--- a/test/sequential/test-watch-mode-worker.mjs
++++ b/test/sequential/test-watch-mode-worker.mjs
+@@ -77,6 +77,13 @@ async function runWriteSucceed({
+         }
+       }
+ 
++      // Once the watcher has acknowledged the change, further writes can
++      // trigger duplicate restarts if the replacement worker starts slowly.
++      if (data.startsWith('Change detected')) {
++        cancelRestarts();
++        cancelRestarts = () => {};
++      }
++
+       if (!shouldFail && data.startsWith('Failed running')) break;
+     }
+   } finally {
+@@ -89,7 +96,10 @@ async function runWriteSucceed({
+ 
+ tmpdir.refresh();
+ 
+-describe('watch mode', { concurrency: !process.env.TEST_PARALLEL, timeout: 60_000 }, () => {
++describe('watch mode', {
++  concurrency: !process.env.TEST_PARALLEL,
++  timeout: common.platformTimeout(60_000),
++}, () => {
+   it('should watch changes to worker - cjs', async () => {
+     const dir = createTmpDir();
+     const worker = path.join(dir, 'worker.js');
+diff --git a/test/sequential/test-watch-mode.mjs b/test/sequential/test-watch-mode.mjs
+index 54132b7f81..6a02b99054 100644
+--- a/test/sequential/test-watch-mode.mjs
++++ b/test/sequential/test-watch-mode.mjs
+@@ -86,7 +86,7 @@ function runInBackground({ args = [], options = {}, completed = 'Completed runni
+       future.resolve();
+       return { stdout, stderr };
+     },
+-    restart(timeout = 1000) {
++    restart(timeout = common.platformTimeout(1000)) {
+       if (!child) {
+         run();
+       }
+@@ -174,7 +174,10 @@ async function failWriteSucceed({ file, watchedFile }) {
+ 
+ tmpdir.refresh();
+ 
+-describe('watch mode', { concurrency: !process.env.TEST_PARALLEL, timeout: 60_000 }, () => {
++describe('watch mode', {
++  concurrency: !process.env.TEST_PARALLEL,
++  timeout: common.platformTimeout(60_000),
++}, () => {
+   it('should exit when terminated after the watched process has completed', async () => {
+     const file = createTmpFile();
+     const child = spawn(execPath, ['--watch', '--no-warnings', file], {
+@@ -195,7 +198,7 @@ describe('watch mode', { concurrency: !process.env.TEST_PARALLEL, timeout: 60_00
+   it('should watch changes to a file', async () => {
+     const file = createTmpFile();
+     const { stderr, stdout } = await runWriteSucceed({ file, watchedFile: file, watchFlag: '--watch=true', options: {
+-      timeout: 10000,
++      timeout: common.platformTimeout(10_000),
+     } });
+ 
+     assert.strictEqual(stderr, '');
+@@ -414,7 +417,9 @@ describe('watch mode', { concurrency: !process.env.TEST_PARALLEL, timeout: 60_00
+     ]);
+   });
+ 
+-  it('should watch changes to a file - event loop blocked', { timeout: 10_000 }, async () => {
++  it('should watch changes to a file - event loop blocked', {
++    timeout: common.platformTimeout(10_000),
++  }, async () => {
+     const file = createTmpFile(`
+ console.log("running");
+ Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+@@ -874,7 +879,7 @@ process.on('message', (message) => {
+     const configFile = createTmpFile(JSON.stringify({ watch: { 'watch': true } }), '.json');
+     const { stderr, stdout } = await runWriteSucceed({
+       file, watchedFile: file, args: [`--experimental-config-file=${configFile}`, file], options: {
+-        timeout: 10000,
++        timeout: common.platformTimeout(10_000),
+       },
+     });
+ 
+@@ -925,7 +930,7 @@ process.on('message', (message) => {
+       watchedFile: file,
+       args: ['--experimental-default-config-file', file],
+       options: {
+-        timeout: 10000,
++        timeout: common.platformTimeout(10_000),
+         cwd: dir,
+       },
+     });
+diff --git a/test/sequential/test-without-async-context-frame.mjs b/test/sequential/test-without-async-context-frame.mjs
+index e7342f03a4..de996ca648 100644
+--- a/test/sequential/test-without-async-context-frame.mjs
++++ b/test/sequential/test-without-async-context-frame.mjs
+@@ -1,7 +1,13 @@
+-import { isWindows } from '../common/index.mjs';
++import {
++  isOpenHarmony,
++  isWindows,
++  parseTestMetadata,
++} from '../common/index.mjs';
+ import { spawn } from 'node:child_process';
+ import { once } from 'node:events';
++import { readdir } from 'node:fs/promises';
+ import { fileURLToPath } from 'node:url';
++import { join } from 'node:path';
+ import assert from 'node:assert';
+ 
+ const python = process.env.PYTHON || (isWindows ? 'python' : 'python3');
+@@ -10,15 +16,38 @@ const testRunner = fileURLToPath(
+   new URL('../../tools/test.py', import.meta.url)
+ );
+ 
+-const proc = spawn(python, [
+-  testRunner,
+-  `--mode=${process.features.debug ? 'debug' : 'release'}`,
+-  `--shell=${process.execPath}`,
+-  '--node-args=--no-async-context-frame',
+-  '*/test-async-local-storage-*',
+-], {
+-  stdio: ['inherit', 'inherit', 'inherit'],
+-});
++async function run(executable, args) {
++  const proc = spawn(executable, args, {
++    stdio: ['inherit', 'inherit', 'inherit'],
++  });
++  const [code] = await once(proc, 'exit');
++  assert.strictEqual(code, 0);
++}
+ 
+-const [code] = await once(proc, 'exit');
+-assert.strictEqual(code, 0);
++if (isOpenHarmony) {
++  // Minimal OHOS QEMU images do not include Python. Match test.py's one-level
++  // glob and run the same standalone tests directly with the requested flag.
++  const testRoot = fileURLToPath(new URL('../', import.meta.url));
++  const suites = (await readdir(testRoot, { withFileTypes: true }))
++    .filter((entry) => entry.isDirectory())
++    .map((entry) => entry.name);
++  const tests = [];
++  for (const suite of suites) {
++    for (const filename of await readdir(join(testRoot, suite))) {
++      if (filename.startsWith('test-async-local-storage-'))
++        tests.push(join(testRoot, suite, filename));
++    }
++  }
++  for (const test of tests.sort()) {
++    const { flags } = parseTestMetadata(test);
++    await run(process.execPath, ['--no-async-context-frame', ...flags, test]);
++  }
++} else {
++  await run(python, [
++    testRunner,
++    `--mode=${process.features.debug ? 'debug' : 'release'}`,
++    `--shell=${process.execPath}`,
++    '--node-args=--no-async-context-frame',
++    '*/test-async-local-storage-*',
++  ]);
++}
+diff --git a/tools/ohos/Dockerfile b/tools/ohos/Dockerfile
+new file mode 100644
+index 0000000000..e8d271b283
+--- /dev/null
++++ b/tools/ohos/Dockerfile
+@@ -0,0 +1,18 @@
++# Native ARM64 build driver; V8 ARMv7 generators run with binfmt/QEMU.
++FROM arm64v8/debian:trixie-slim
++ENV DEBIAN_FRONTEND=noninteractive
++RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
++    ca-certificates clang-19 lld-19 llvm-19 make pkg-config python3 git \
++    gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf \
++    libc6-dev-armhf-cross libstdc++-14-dev-armhf-cross \
++    && rm -rf /var/lib/apt/lists/* \
++    && ln -s /usr/bin/clang-19 /usr/local/bin/clang \
++    && ln -s /usr/bin/clang++-19 /usr/local/bin/clang++ \
++    && ln -s /usr/bin/ld.lld-19 /usr/local/bin/ld.lld \
++    && ln -s /usr/bin/llvm-ar-19 /usr/local/bin/llvm-ar \
++    && ln -s /usr/bin/llvm-ranlib-19 /usr/local/bin/llvm-ranlib \
++    && ln -s /usr/bin/llvm-nm-19 /usr/local/bin/llvm-nm \
++    && ln -s /usr/bin/llvm-strip-19 /usr/local/bin/llvm-strip \
++    && ln -s /usr/bin/llvm-readelf-19 /usr/local/bin/llvm-readelf
++ENV QEMU_LD_PREFIX=/usr/arm-linux-gnueabihf
++WORKDIR /work
+diff --git a/tools/ohos/README.md b/tools/ohos/README.md
+new file mode 100644
+index 0000000000..231465e707
+--- /dev/null
++++ b/tools/ohos/README.md
+@@ -0,0 +1,46 @@
++# OpenHarmony Node.js LTS
++
++Build Node.js v24.22.1 for ARM64, ARMv7 and x86_64 with the native SDK and
++Clang 19+. All standard features keep their upstream defaults.
++
++Build the ARM64 Linux driver once (Docker binfmt must support ARM32):
++
++```sh
++docker build --platform linux/arm64 -t node-ohos-lts -f tools/ohos/Dockerfile tools/ohos
++```
++
++For each target, use a separate source/build tree. Mount the source as `/work`
++and the SDK native directory as `/sdk`. Run `python3 ohos_configure.py /sdk arm64`,
++source `out/ohos-toolchain/arm64/build-env.sh`, then run `make -j4`.
++Use `x86_64` with `out/ohos-toolchain/x64/build-env.sh` for x64. The same ARM64
++build driver can generate both targets.
++
++ARMv7 additionally sets `CC_host='/work/tools/ohos/armv7-host-compiler c'`,
++`CXX_host='/work/tools/ohos/armv7-host-compiler c++'` and the same `LINK_host`
++C++ command. Configure `armv7a`, source `out/ohos-toolchain/arm/build-env.sh`.
++V8 host generators use Linux hard-float; target objects and snapshot builtins
++use the OHOS softfp ABI with VFPv3. Both libuv timestamp seconds fields and
++OHOS `time_t` use 64 bits on ARMv7.
++
++OpenSSL defaults to `/system/etc/openssl.cnf`. The ELF runpath is
++`$ORIGIN/../lib`; package the SDK's matching `libc++_shared.so` in `lib/`.
++
++`build-test-addons.py` cross builds native fixtures using the exact target
++`config.gypi`. Deploy all generated `.node`/`.so` products preserving their
++paths, including products outside `build/Release`.
++
++For full-system tests deploy the source/test tree, Node and its auxiliary
++executables, `config.gypi`, and target builds of `pseudo-tty.c`, `rlimit-exec.c`
++and `stty.c`. Set up a writable `/tmp` tmpfs of at least 3 GiB, create
++`/tmp/node-test`, and run on the host:
++
++```sh
++NODE_TEST_DIR=/tmp/node-test OHOS_HDC_TARGET=127.0.0.1:5581 \
++OHOS_HDC_SERVER=127.0.0.1:18781 OHOS_GUEST_ROOT=/data/local/tmp/node \
++python3 tools/test.py --mode=release --system=openharmony --arch=arm64 \
++  --shell=tools/ohos/node-test-wrapper.py -j4
++```
++
++Run native suites explicitly after building and deploying their fixtures:
++`addons`, `js-native-api`, `node-api`, and `sqlite`. The HDC wrapper preserves
++remote status and separate output streams and recreates resource limits.
+diff --git a/tools/ohos/armv7-host-compiler b/tools/ohos/armv7-host-compiler
+new file mode 100755
+index 0000000000..8d87cecc1f
+--- /dev/null
++++ b/tools/ohos/armv7-host-compiler
+@@ -0,0 +1,18 @@
++#!/bin/sh
++# Emit 32-bit ARM Linux V8 host tools from a native arm64 Linux container.
++set -eu
++
++mode=${1:?usage: armv7-host-compiler c|c++ compiler-arguments...}
++shift
++
++case "$mode" in
++  c) compiler=${OHOS_LINUX_CLANG:-/usr/bin/clang-19} ;;
++  c++) compiler=${OHOS_LINUX_CLANGXX:-/usr/bin/clang++-19} ;;
++  *) echo "unknown compiler mode: $mode" >&2; exit 64 ;;
++esac
++
++# GYP propagates the target's arm_float_abi to both toolsets. OHOS target
++# objects use softfp, but this wrapper intentionally targets Debian's
++# gnueabihf sysroot, so keep the host generators on its hard-float ABI.
++exec "$compiler" --target=arm-linux-gnueabihf --gcc-toolchain=/usr \
++  "$@" -mfloat-abi=hard
+diff --git a/tools/ohos/build-test-addons.py b/tools/ohos/build-test-addons.py
+new file mode 100755
+index 0000000000..57455fa131
+--- /dev/null
++++ b/tools/ohos/build-test-addons.py
+@@ -0,0 +1,250 @@
++#!/usr/bin/env python3
++"""Cross-build Node's native test fixtures for OpenHarmony.
++
++node-gyp normally selects its generator flavor from the build host.  On a
++Darwin host that adds Xcode-only flags such as ``-arch`` even though CC/CXX
++target OpenHarmony.  Configure each fixture with node-gyp, then regenerate its
++Makefile with the OpenHarmony flavor before invoking make.
++"""
++
++import argparse
++import ast
++import json
++import os
++import pprint
++import shutil
++import subprocess
++import sys
++import tempfile
++from concurrent.futures import ThreadPoolExecutor
++
++
++ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
++NODE_GYP = os.path.join(
++    ROOT, 'deps', 'npm', 'node_modules', 'node-gyp', 'bin', 'node-gyp.js')
++GYP_MAIN = os.path.join(
++    ROOT, 'deps', 'npm', 'node_modules', 'node-gyp', 'gyp', 'gyp_main.py')
++ADDON_GYPI = os.path.join(
++    ROOT, 'deps', 'npm', 'node_modules', 'node-gyp', 'addon.gypi')
++
++ARCHES = {
++    'arm64': 'arm64',
++    'aarch64': 'arm64',
++    'arm': 'arm',
++    'armv7': 'arm',
++    'armv7a': 'arm',
++    'x64': 'x64',
++    'x86_64': 'x64',
++}
++
++
++def run(command, *, cwd=None, env=None):
++  result = subprocess.run(
++      command,
++      cwd=cwd,
++      env=env,
++      text=True,
++      stdout=subprocess.PIPE,
++      stderr=subprocess.STDOUT,
++      check=False,
++  )
++  if result.returncode:
++    raise RuntimeError(result.stdout.rstrip())
++  return result.stdout
++
++
++def install_headers(config_gypi, destination):
++  # install.py preserves the basename of config_gypi.  Stage the requested
++  # target configuration under the canonical name expected by node-gyp. Also
++  # accept JSON emitted from `process.config`; configure's original gypi uses
++  # Python literals while JSON uses lowercase booleans.
++  with open(config_gypi, encoding='utf-8') as source:
++    body = '\n'.join(
++        line for line in source.read().splitlines()
++        if not line.lstrip().startswith('#'))
++  try:
++    config = ast.literal_eval(body)
++  except (SyntaxError, ValueError):
++    config = json.loads(body)
++
++  def normalize_gyp_values(value):
++    # Node's configure output represents boolean gyp variables as strings.
++    # `process.config` exposes them as real booleans, but install.py compares
++    # values such as node_shared_libuv against the canonical string form.
++    if isinstance(value, bool):
++      return str(value).lower()
++    if isinstance(value, dict):
++      return {key: normalize_gyp_values(item) for key, item in value.items()}
++    if isinstance(value, list):
++      return [normalize_gyp_values(item) for item in value]
++    return value
++
++  config = normalize_gyp_values(config)
++  with tempfile.TemporaryDirectory(prefix='node-ohos-config-') as staging:
++    staged_config = os.path.join(staging, 'config.gypi')
++    with open(staged_config, 'w', encoding='utf-8') as output:
++      output.write('# Generated for OpenHarmony native test fixtures.\n')
++      output.write(pprint.pformat(config, width=100, sort_dicts=False))
++      output.write('\n')
++    run([
++        sys.executable,
++        os.path.join(ROOT, 'tools', 'install.py'),
++        'install',
++        '--silent',
++        '--headers-only',
++        '--prefix', '/',
++        '--dest-dir', destination,
++        '--config-gypi-path', staged_config,
++    ], cwd=ROOT)
++
++
++def fixture_directories(targets):
++  fixtures = []
++  for target in targets:
++    target = os.path.abspath(target)
++    if os.path.isfile(os.path.join(target, 'binding.gyp')):
++      fixtures.append(target)
++      continue
++    if not os.path.isdir(target):
++      raise ValueError(f'native test directory does not exist: {target}')
++    for child in sorted(os.listdir(target)):
++      path = os.path.join(target, child)
++      if os.path.isfile(os.path.join(path, 'binding.gyp')):
++        fixtures.append(path)
++  return fixtures
++
++
++def build_fixture(fixture, args, arch, headers, env):
++  node_gyp = [
++      args.node,
++      NODE_GYP,
++      'configure',
++      '--directory', fixture,
++      '--nodedir', headers,
++      '--python', sys.executable,
++      f'--arch={arch}',
++      '--silent',
++  ]
++  run(node_gyp, cwd=ROOT, env=env)
++
++  build_dir = os.path.join(fixture, 'build')
++  gyp = [
++      sys.executable,
++      GYP_MAIN,
++      'binding.gyp',
++      '-f', 'make-openharmony',
++      '-I', os.path.join(build_dir, 'config.gypi'),
++      '-I', ADDON_GYPI,
++      '-I', os.path.join(headers, 'include', 'node', 'common.gypi'),
++      '-Dlibrary=shared_library',
++      '-Dvisibility=default',
++      f'-Dnode_root_dir={headers}',
++      f'-Dnode_gyp_dir={os.path.dirname(os.path.dirname(NODE_GYP))}',
++      f'-Dnode_lib_file={headers}/$(Configuration)/node.lib',
++      f'-Dmodule_root_dir={fixture}',
++      '-Dnode_engine=v8',
++      '--depth=.',
++      '--no-parallel',
++      '--generator-output', 'build',
++      '-Goutput_dir=.',
++  ]
++  run(gyp, cwd=fixture, env=env)
++  run([
++      args.make,
++      '-C', build_dir,
++      'BUILDTYPE=Release',
++      'V=0',
++  ], cwd=ROOT, env=env)
++  return fixture
++
++
++def main(argv=None):
++  parser = argparse.ArgumentParser(
++      description='Cross-build native Node test fixtures for OpenHarmony')
++  parser.add_argument('targets', nargs='+', help=(
++      'fixture directory or parent containing binding.gyp directories'))
++  parser.add_argument('--arch', required=True,
++                      help='arm64, armv7a/arm, or x86_64/x64')
++  parser.add_argument('--sdk', required=True,
++                      help='OpenHarmony native SDK directory')
++  parser.add_argument('--config-gypi', required=True,
++                      help='config.gypi generated for the exact target Node')
++  parser.add_argument('--headers-dir', help=(
++      'reuse an installed Node headers tree instead of a temporary one'))
++  parser.add_argument('--wrapper', default=os.path.join(
++      ROOT, 'out', 'ohos-toolchain', 'ohos-clang-wrapper.sh'))
++  parser.add_argument('--node', default=shutil.which('node') or 'node',
++                      help='host Node used to run node-gyp')
++  parser.add_argument('--make', default=shutil.which('make') or 'make')
++  parser.add_argument('-j', '--jobs', type=int,
++                      default=min(8, os.cpu_count() or 1))
++  args = parser.parse_args(argv)
++
++  try:
++    arch = ARCHES[args.arch.lower().replace('-', '_')]
++  except KeyError:
++    parser.error('arch must be arm64, armv7a/arm, or x86_64/x64')
++
++  args.sdk = os.path.abspath(args.sdk)
++  args.config_gypi = os.path.abspath(args.config_gypi)
++  args.wrapper = os.path.abspath(args.wrapper)
++  for path, label in ((args.sdk, 'SDK'),
++                      (args.config_gypi, 'config.gypi'),
++                      (args.wrapper, 'compiler wrapper')):
++    if not os.path.exists(path):
++      parser.error(f'{label} does not exist: {path}')
++
++  fixtures = fixture_directories(args.targets)
++  if not fixtures:
++    parser.error('no binding.gyp fixtures found')
++
++  env = os.environ.copy()
++  env['OHOS_NATIVE_SDK'] = args.sdk
++  env['CC'] = f'{args.wrapper} c {arch}'
++  env['CXX'] = f'{args.wrapper} c++ {arch}'
++  env['LD'] = env['CXX']
++  env['LINK'] = env['CXX']
++  llvm_ar = shutil.which('llvm-ar')
++  if llvm_ar:
++    env['AR'] = llvm_ar
++  polyfill = os.path.join(ROOT, 'deps', 'ohos-polyfill', 'include')
++  env['CFLAGS'] = f'-I{polyfill} ' + env.get('CFLAGS', '')
++  env['CXXFLAGS'] = (
++      f'-I{polyfill} -include ohos_cxx20_compat.h '
++      '-Wno-unused-parameter -Wno-cast-function-type-mismatch ' +
++      env.get('CXXFLAGS', ''))
++
++  temporary_headers = None
++  if args.headers_dir:
++    headers = os.path.abspath(args.headers_dir)
++  else:
++    temporary_headers = tempfile.TemporaryDirectory(
++        prefix=f'node-ohos-{arch}-headers-')
++    headers = temporary_headers.name
++    install_headers(args.config_gypi, headers)
++
++  failures = []
++
++  def build_and_report(fixture):
++    try:
++      build_fixture(fixture, args, arch, headers, env)
++      print(f'ok {os.path.relpath(fixture, ROOT)}', flush=True)
++    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
++      failures.append(fixture)
++      print(f'not ok {os.path.relpath(fixture, ROOT)}\n{exc}', flush=True)
++
++  with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as executor:
++    list(executor.map(build_and_report, fixtures))
++
++  if temporary_headers:
++    temporary_headers.cleanup()
++  if failures:
++    print(f'{len(failures)} of {len(fixtures)} native fixtures failed',
++          file=sys.stderr)
++    return 1
++  print(f'Built {len(fixtures)} OpenHarmony {arch} native fixtures')
++  return 0
++
++
++if __name__ == '__main__':
++  sys.exit(main())
+diff --git a/tools/ohos/cxx20-smoke.cc b/tools/ohos/cxx20-smoke.cc
+new file mode 100644
+index 0000000000..d5dfcca724
+--- /dev/null
++++ b/tools/ohos/cxx20-smoke.cc
+@@ -0,0 +1,34 @@
++// Compile/link/runtime smoke for the OHOS SDK C++20 compatibility and ABI.
++#include <atomic>
++#include <cmath>
++#include <map>
++#include <memory>
++#include <ranges>
++#include <source_location>
++
++int main() {
++  int value = 1;
++  std::atomic_ref<int> reference(value);
++  reference.fetch_add(1);
++  int expected = 2;
++  if (!reference.compare_exchange_strong(
++          expected, 3, std::memory_order_acq_rel))
++    return 1;
++
++  auto storage = std::make_unique_for_overwrite<int>();
++  *storage = reference.load();
++
++  std::map<int, int> values{{1, 2}};
++  for (int key : values | std::views::keys)
++    *storage += key;
++  for (int mapped : values | std::views::values)
++    *storage += mapped;
++
++  auto location = std::source_location::current();
++  // On armv7 this also catches an accidental hard-float build: OHOS libc uses
++  // the base PCS, and a mismatched llround call returns a corrupted result.
++  return location.line() != 0 && location.column() != 0 && *storage == 6 &&
++             std::llround(8100.0) == 8100
++             ? 0
++             : 1;
++}
+diff --git a/tools/ohos/node-test-wrapper.py b/tools/ohos/node-test-wrapper.py
+new file mode 100755
+index 0000000000..ee2e693c06
+--- /dev/null
++++ b/tools/ohos/node-test-wrapper.py
+@@ -0,0 +1,230 @@
++#!/usr/bin/env python3
++"""Run a Node test command in an OpenHarmony guest through HDC."""
++
++import errno
++import fcntl
++import os
++from pathlib import Path
++import pty
++import re
++import secrets
++import select
++import shlex
++import signal
++import struct
++import subprocess
++import sys
++import termios
++
++
++SERVER = os.environ.get("OHOS_HDC_SERVER", "127.0.0.1:8710")
++TARGET = os.environ.get("OHOS_HDC_TARGET", "127.0.0.1:5556")
++HDC = os.environ.get("OHOS_HDC", "hdc")
++HOST_ROOT = os.path.realpath(os.environ.get(
++    "OHOS_HOST_ROOT", Path(__file__).resolve().parents[2]))
++GUEST_ROOT = os.environ.get("OHOS_GUEST_ROOT", "/data/local/tmp/node")
++
++
++def map_path(value):
++    if value == HOST_ROOT:
++        return GUEST_ROOT
++    if value.startswith(HOST_ROOT + os.sep):
++        return GUEST_ROOT + value[len(HOST_ROOT):]
++    return value
++
++
++def guest_environment():
++    excluded = {
++        "OHOS_GUEST_ROOT", "OHOS_HDC", "OHOS_HDC_SERVER", "OHOS_HDC_TARGET",
++        "OHOS_HOST_ROOT", "NO_COLOR", "OLDPWD", "PATH", "PWD", "SHLVL", "_",
++    }
++    result = []
++    for key, value in os.environ.items():
++        if key in excluded:
++            continue
++        if key == "HOME":
++            value = "/data/local/tmp"
++        elif key == "TMPDIR":
++            value = "/tmp"
++        else:
++            value = map_path(value)
++        result.append(f"{key}={value}")
++    result.extend([
++        f"NODE_TEST_PSEUDO_TTY={GUEST_ROOT}/test-bin/pseudo-tty",
++        f"NODE_TEST_RLIMIT_EXEC={GUEST_ROOT}/test-bin/rlimit-exec",
++        f"PATH={GUEST_ROOT}/test-bin:/system/bin:/bin",
++    ])
++    return result
++
++
++guest_argv = [f"{GUEST_ROOT}/node", *[map_path(arg) for arg in sys.argv[1:]]]
++# HDC's daemon environment is part of the image, not the test contract (the
++# stock images set UV_THREADPOOL_SIZE=16, for example). Start from a clean
++# environment and then install the host test environment explicitly.
++command_argv = ["env", "-i", *guest_environment(), *guest_argv]
++
++# tools/test.py applies RLIMIT_AS on the host. Recreate that limit around the
++# remote command because the wrapper process itself is not Node.
++for arg in sys.argv[1:]:
++    if not arg.startswith(HOST_ROOT + os.sep) or not os.path.isfile(arg):
++        continue
++    with open(arg, encoding="utf-8") as source:
++        match = re.search(r"^// RLIMIT_AS: (\d+)$", source.read(), re.MULTILINE)
++    if match:
++        command_argv = [
++            f"{GUEST_ROOT}/test-bin/rlimit-exec", "as", match.group(1),
++            *command_argv,
++        ]
++        break
++
++command = " ".join(shlex.quote(arg) for arg in command_argv)
++
++
++def run_interactive_hdc_shell():
++    """Relay an outer test PTY to an interactive HDC shell PTY."""
++    outer_attributes = termios.tcgetattr(sys.stdin.fileno())
++    quiet_attributes = outer_attributes[:]
++    quiet_attributes[3] &= ~(termios.ECHO | termios.ECHONL)
++    termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, quiet_attributes)
++
++    master, slave = pty.openpty()
++    attributes = termios.tcgetattr(slave)
++    attributes[1] &= ~termios.ONLCR
++    attributes[3] &= ~(termios.ECHO | termios.ECHONL)
++    termios.tcsetattr(slave, termios.TCSANOW, attributes)
++
++    try:
++        size = fcntl.ioctl(sys.stdin.fileno(), termios.TIOCGWINSZ,
++                           struct.pack("HHHH", 0, 0, 0, 0))
++        fcntl.ioctl(slave, termios.TIOCSWINSZ, size)
++    except OSError:
++        pass
++
++    process = subprocess.Popen(
++        [HDC, "-s", SERVER, "-t", TARGET, "shell"],
++        stdin=slave, stdout=slave, stderr=slave, close_fds=True)
++    os.close(slave)
++
++    ready_marker = b"__NODE_OHOS_PTY_READY__"
++    launch = (
++        "printf '%s%s\\n' '__NODE_OHOS_PTY_' 'READY__'; "
++        f"cd {shlex.quote(GUEST_ROOT)} && exec {command}\n"
++    ).encode()
++    ready = False
++    launch_sent = False
++    startup_output = bytearray()
++    pending_stdin = bytearray()
++    stdin_open = True
++
++    def terminate_child(signum, _frame):
++        process.terminate()
++        raise SystemExit(128 + signum)
++
++    old_handlers = {
++        signum: signal.signal(signum, terminate_child)
++        for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
++    }
++    try:
++        while True:
++            readers = [master]
++            if stdin_open:
++                readers.append(sys.stdin.fileno())
++            readable, _, _ = select.select(readers, [], [], 0.1)
++
++            if sys.stdin.fileno() in readable:
++                data = os.read(sys.stdin.fileno(), 4096)
++                if data:
++                    (os.write(master, data) if ready
++                     else pending_stdin.extend(data))
++                else:
++                    stdin_open = False
++                    (os.write(master, b"\x04") if ready
++                     else pending_stdin.extend(b"\x04"))
++
++            if master in readable:
++                try:
++                    data = os.read(master, 4096)
++                except OSError as error:
++                    if error.errno != errno.EIO:
++                        raise
++                    data = b""
++                if not data:
++                    break
++                if ready:
++                    os.write(sys.stdout.fileno(), data)
++                else:
++                    startup_output.extend(data)
++                    if not launch_sent and b"# " in startup_output:
++                        os.write(master, launch)
++                        launch_sent = True
++                    position = startup_output.find(ready_marker)
++                    if position >= 0:
++                        remainder = startup_output[
++                            position + len(ready_marker):].lstrip(b"\r\n")
++                        ready = True
++                        if pending_stdin:
++                            os.write(master, pending_stdin)
++                            pending_stdin.clear()
++                        if remainder:
++                            os.write(sys.stdout.fileno(), remainder)
++            if process.poll() is not None and master not in readable:
++                break
++    finally:
++        for signum, handler in old_handlers.items():
++            signal.signal(signum, handler)
++        termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW,
++                          outer_attributes)
++        os.close(master)
++        if process.poll() is None:
++            process.terminate()
++        process.wait()
++    return process.returncode
++
++
++if sys.stdin.isatty() and sys.stdout.isatty():
++    raise SystemExit(run_interactive_hdc_shell())
++
++# HDC attaches transport pipes to the guest process. Capture into ordinary
++# guest files so resource-accounting tests see normal non-pipe stdio, then
++# split the two streams at collision-resistant markers on the host.
++identifier = f"{os.getpid()}_{secrets.token_hex(8)}"
++capture_base = f"{GUEST_ROOT}/.ohos-test-{identifier}"
++stdout_path = shlex.quote(capture_base + ".out")
++stderr_path = shlex.quote(capture_base + ".err")
++stdout_marker = f"__NODE_OHOS_STDOUT_{identifier}__"
++exit_marker = f"__NODE_OHOS_EXIT_{identifier}__="
++remote = (
++    f"cd {shlex.quote(GUEST_ROOT)} && "
++    f"{command} >{stdout_path} 2>{stderr_path}; rc=$?; "
++    f"cat {stdout_path}; printf %s {shlex.quote(stdout_marker)}; "
++    f'cat {stderr_path}; printf %s {shlex.quote(exit_marker)}; printf %s "$rc"; '
++    f"rm -f {stdout_path} {stderr_path}"
++)
++result = subprocess.run(
++    [HDC, "-s", SERVER, "-t", TARGET, "shell", remote],
++    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
++
++stdout_end = result.stdout.find(stdout_marker.encode())
++exit_start = result.stdout.rfind(exit_marker.encode())
++if stdout_end < 0 or exit_start < stdout_end:
++    sys.stdout.buffer.write(result.stdout)
++    sys.stderr.buffer.write(result.stderr)
++    sys.stderr.write("\nmissing OpenHarmony guest exit marker\n")
++    raise SystemExit(result.returncode or 125)
++
++def write_utf8(stream, data):
++    # HDC can occasionally corrupt a byte in otherwise valid UTF-8 output.
++    # tools/test.py decodes captured output strictly, so replace only malformed
++    # transport sequences at this boundary instead of changing the test driver.
++    stream.write(data.decode("utf-8", errors="replace"))
++
++
++write_utf8(sys.stdout, result.stdout[:stdout_end])
++write_utf8(sys.stderr, result.stdout[stdout_end + len(stdout_marker):exit_start])
++write_utf8(sys.stderr, result.stderr)
++exit_text = result.stdout[exit_start + len(exit_marker):]
++try:
++    raise SystemExit(int(exit_text))
++except ValueError:
++    sys.stderr.write(f"invalid OpenHarmony guest exit marker: {exit_text!r}\n")
++    raise SystemExit(125)
+diff --git a/tools/ohos/pseudo-tty.c b/tools/ohos/pseudo-tty.c
+new file mode 100644
+index 0000000000..ef0baff72f
+--- /dev/null
++++ b/tools/ohos/pseudo-tty.c
+@@ -0,0 +1,170 @@
++#define _GNU_SOURCE
++
++// Run a command under a pseudo-terminal on minimal OpenHarmony images.
++// This is the native equivalent of tools/pseudo-tty.py for guests that do
++// not ship Python.
++#include <errno.h>
++#include <fcntl.h>
++#include <pty.h>
++#include <signal.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <sys/ioctl.h>
++#include <sys/wait.h>
++#include <termios.h>
++#include <unistd.h>
++
++static int update_child_status(pid_t child, int* status) {
++  pid_t result = waitpid(child, status, WNOHANG);
++  // Some OHOS configurations reap very short-lived children before the
++  // parent observes them. ECHILD is still a terminal state for PTY draining.
++  return result == child || (result < 0 && errno == ECHILD);
++}
++
++static int write_all(int fd, const unsigned char* data, size_t length) {
++  while (length != 0) {
++    ssize_t written = write(fd, data, length);
++    if (written < 0) {
++      if (errno == EINTR) continue;
++      if (errno == EIO) return 0;
++      return -1;
++    }
++    data += written;
++    length -= (size_t)written;
++  }
++  return 0;
++}
++
++static int relay(int source, int destination) {
++  unsigned char input[256];
++  ssize_t length;
++  do {
++    length = read(source, input, sizeof(input));
++  } while (length < 0 && errno == EINTR);
++  if (length < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
++  if (length == 0 || (length < 0 && errno == EIO)) return 1;
++  if (length < 0) return -1;
++
++  // Match tools/pseudo-tty.py: omit terminal control bytes (including the
++  // ESC prefix) from child output, but preserve printable bytes and whitespace.
++  // Several upstream snapshots intentionally contain "[31m" rather than the
++  // leading escape byte because they are generated through that helper.
++  if (destination == STDOUT_FILENO) {
++    size_t output_length = 0;
++    for (ssize_t i = 0; i < length; ++i) {
++      unsigned char c = input[i];
++      if (c >= ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f')
++        input[output_length++] = c;
++    }
++    length = (ssize_t)output_length;
++  }
++
++  return write_all(destination, input, (size_t)length) == 0 ? 2 : -1;
++}
++
++int main(int argc, char** argv) {
++  if (argc < 2) {
++    fprintf(stderr, "usage: %s command [args...]\n", argv[0]);
++    return 64;
++  }
++
++  int master;
++  int slave;
++  if (openpty(&master, &slave, NULL, NULL, NULL) != 0) {
++    perror("openpty");
++    return 71;
++  }
++
++  struct termios state;
++  if (tcgetattr(slave, &state) != 0) {
++    perror("tcgetattr");
++    return 71;
++  }
++  state.c_oflag &= ~ONLCR;
++  if (getenv("NODE_TEST_REMOTE_PTY") != NULL) state.c_lflag &= ~ECHO;
++#ifdef ECHOCTL
++  state.c_lflag &= ~ECHOCTL;
++#endif
++  if (tcsetattr(slave, TCSANOW, &state) != 0) {
++    perror("tcsetattr");
++    return 71;
++  }
++
++  pid_t child = fork();
++  if (child < 0) {
++    perror("fork");
++    return 71;
++  }
++  if (child == 0) {
++    close(master);
++    if (setsid() < 0 || ioctl(slave, TIOCSCTTY, 0) < 0 ||
++        dup2(slave, STDIN_FILENO) < 0 ||
++        dup2(slave, STDOUT_FILENO) < 0 ||
++        dup2(slave, STDERR_FILENO) < 0) {
++      perror("pseudo-tty child setup");
++      _exit(71);
++    }
++    if (slave > STDERR_FILENO) close(slave);
++    execvp(argv[1], &argv[1]);
++    perror("execvp");
++    _exit(errno == ENOENT ? 127 : 126);
++  }
++
++  close(slave);
++  int master_flags = fcntl(master, F_GETFL);
++  if (master_flags < 0 ||
++      fcntl(master, F_SETFL, master_flags | O_NONBLOCK) < 0) {
++    perror("fcntl");
++    kill(child, SIGTERM);
++    waitpid(child, NULL, 0);
++    return 71;
++  }
++  int stdin_flags = fcntl(STDIN_FILENO, F_GETFL);
++  if (stdin_flags >= 0)
++    fcntl(STDIN_FILENO, F_SETFL, stdin_flags | O_NONBLOCK);
++
++  int stdin_open = 1;
++  int child_done = 0;
++  int quiet_after_child = 0;
++  int status = 0;
++  for (;;) {
++    int made_progress = 0;
++    for (;;) {
++      int result = relay(master, STDOUT_FILENO);
++      if (result == 2) {
++        made_progress = 1;
++        continue;
++      }
++      if (result < 0) {
++        perror("read pseudo-terminal");
++        kill(child, SIGTERM);
++      }
++      if (result != 0) goto finished;
++      break;
++    }
++    if (stdin_open) {
++      int result = relay(STDIN_FILENO, master);
++      if (result == 1 || result < 0) stdin_open = 0;
++    }
++    if (!child_done && update_child_status(child, &status))
++      child_done = 1;
++    if (child_done && !made_progress) {
++      // Some OHOS PTY implementations never report HUP on the master. Give
++      // queued output a short drain window after the child exits.
++      if (++quiet_after_child == 10) break;
++    } else {
++      quiet_after_child = 0;
++    }
++    usleep(10000);
++  }
++
++finished:
++  if (stdin_flags >= 0)
++    fcntl(STDIN_FILENO, F_SETFL, stdin_flags);
++  close(master);
++  if (!child_done)
++    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
++  if (WIFEXITED(status)) return WEXITSTATUS(status);
++  if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
++  return 71;
++}
+diff --git a/tools/ohos/rlimit-exec.c b/tools/ohos/rlimit-exec.c
+new file mode 100644
+index 0000000000..cc53a6f24c
+--- /dev/null
++++ b/tools/ohos/rlimit-exec.c
+@@ -0,0 +1,52 @@
++// Execute a command under a resource limit on minimal OpenHarmony images.
++// Toybox's `ulimit` does not consistently expose all limits used by Node's
++// test suite, so the remote test harness deploys this small native helper.
++#include <errno.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/resource.h>
++#include <unistd.h>
++
++static void usage(const char* executable) {
++  fprintf(stderr,
++          "usage: %s as|fsize limit-bytes command [args...]\n",
++          executable);
++}
++
++int main(int argc, char** argv) {
++  if (argc < 4) {
++    usage(argv[0]);
++    return 64;
++  }
++
++  int resource;
++  if (strcmp(argv[1], "as") == 0) {
++    resource = RLIMIT_AS;
++  } else if (strcmp(argv[1], "fsize") == 0) {
++    resource = RLIMIT_FSIZE;
++  } else {
++    fprintf(stderr, "unknown resource: %s\n", argv[1]);
++    usage(argv[0]);
++    return 64;
++  }
++
++  char* end = NULL;
++  errno = 0;
++  unsigned long long bytes = strtoull(argv[2], &end, 10);
++  if (errno != 0 || end == argv[2] || *end != '\0' ||
++      (rlim_t)bytes != bytes) {
++    fprintf(stderr, "invalid resource limit: %s\n", argv[2]);
++    return 64;
++  }
++
++  struct rlimit limit = {(rlim_t)bytes, (rlim_t)bytes};
++  if (setrlimit(resource, &limit) != 0) {
++    perror("setrlimit");
++    return 71;
++  }
++
++  execvp(argv[3], &argv[3]);
++  perror("execvp");
++  return 71;
++}
+diff --git a/tools/ohos/stty.c b/tools/ohos/stty.c
+new file mode 100644
+index 0000000000..60949a2a1d
+--- /dev/null
++++ b/tools/ohos/stty.c
+@@ -0,0 +1,14 @@
++// Minimal `stty` replacement for PTY tests on OpenHarmony test images.
++#include <stdio.h>
++#include <termios.h>
++#include <unistd.h>
++
++int main(void) {
++  struct termios state;
++  if (tcgetattr(STDIN_FILENO, &state) != 0) {
++    perror("stty");
++    return 1;
++  }
++  puts((state.c_lflag & ECHO) ? "echo" : "-echo");
++  return 0;
++}
+diff --git a/tools/pseudo-tty.py b/tools/pseudo-tty.py
+index 5ce9025050..2aa61217a0 100755
+--- a/tools/pseudo-tty.py
++++ b/tools/pseudo-tty.py
+@@ -56,6 +56,9 @@ if __name__ == '__main__':
+   mode = termios.tcgetattr(child_fd)
+   # Don't translate \n to \r\n.
+   mode[1] = mode[1] & ~termios.ONLCR  # oflag
++  # A remote test wrapper may add a second PTY which supplies the echo.
++  if os.environ.get('NODE_TEST_REMOTE_PTY'):
++    mode[3] = mode[3] & ~termios.ECHO  # lflag
+   # Disable ECHOCTL. It's a BSD-ism that echoes e.g. \x04 as ^D but it
+   # doesn't work on platforms like AIX and Linux. I checked Linux's tty
+   # driver and it's a no-op, the driver is just oblivious to the flag.
+diff --git a/tools/test.py b/tools/test.py
+index 1495182fcc..67599b85db 100755
+--- a/tools/test.py
++++ b/tools/test.py
+@@ -1440,6 +1440,9 @@ def BuildOptions():
+   result.add_argument("--no-suppress-dialogs", help="Display Windows dialogs for crashing tests",
+         dest="suppress_dialogs", action="store_false")
+   result.add_argument("--shell", help="Path to node executable", default=None)
++  result.add_argument("--system",
++      help="Override the host system used to classify test status rules",
++      default=None)
+   result.add_argument("--store-unexpected-output",
+       help="Store the temporary JS files from tests that fails",
+       dest="store_unexpected_output", default=True, action="store_true")
+@@ -1740,7 +1743,7 @@ def Main():
+         continue
+       env = {
+         'mode': mode,
+-        'system': utils.GuessOS(),
++        'system': options.system or utils.GuessOS(),
+         'arch': vmArch,
+         'type': get_env_type(vm, options.type, context),
+         'asan': get_asan_state(vm, context),
+diff --git a/tools/v8_gypfiles/v8.gyp b/tools/v8_gypfiles/v8.gyp
+index 370001847e..f1594316d0 100644
+--- a/tools/v8_gypfiles/v8.gyp
++++ b/tools/v8_gypfiles/v8.gyp
+@@ -451,6 +451,14 @@
+           ],
+           'process_outputs_as_sources': 1,
+           'conditions': [
++            # The armv7 host generator runs against a gnueabihf sysroot, but
++            # OHOS target code uses the base PCS. Force the target ABI while
++            # emitting snapshot builtins so their C++ calls use core registers.
++            ['OS=="openharmony" and v8_target_arch=="arm"', {
++              'variables': {
++                'mksnapshot_flags': ['--mfloat-abi=softfp'],
++              },
++            }],
+             ['v8_random_seed', {
+               'variables': {
+                 'mksnapshot_flags': ['--random-seed', '<(v8_random_seed)'],
+@@ -1823,6 +1831,9 @@
+       'type': 'executable',
+       'dependencies': [
+         'torque_base',
++        # Link order matters for GNU ld: v8_libbase references absl::Mutex,
++        # so abseil must follow v8_libbase (OHOS 32-bit Linux host tools).
++        'v8_libbase',
+         'abseil.gyp:abseil',
+         # "build/win:default_exe_manifest",
+       ],

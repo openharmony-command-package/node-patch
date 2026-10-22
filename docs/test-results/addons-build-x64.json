@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "arch": "x64",
+  "fixtures": 109,
+  "patch_sha256": "b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c",
+  "upstream_commit": "ce7aaf1cee78b8cf0ce17364260535c418d3ed26",
+  "log_sha256": "c0269e11300db6a0a61d4a2c2d2e5037cc280bbf4875a857f2bc0f385d30c13f"
+}

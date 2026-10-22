@@ -1,0 +1,7 @@
+{
+  "name": "ohos-node-runtime-probe",
+  "version": "1.0.0",
+  "main": "index.js",
+  "bin": { "ohos-runtime-probe": "bin.js" },
+  "scripts": { "test": "node -e \"require('node:assert/strict').equal(require('./'), 42)\"" }
+}
