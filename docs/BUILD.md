@@ -4,6 +4,18 @@ The upstream baseline is the annotated official tag `v24.22.1`, peeled to
 `ce7aaf1cee78b8cf0ce17364260535c418d3ed26`. The patch is specific to this
 release. `manage.py apply` checks both the source commit and patch SHA256,
 and recognizes an already applied patch.
+The ordered patch set has four separately hashed layers:
+
+| Layer | Scope | Required validation after changes |
+|---|---|---|
+| `node-ohos-24.22.1.patch` | Core build, runtime ABI and initial test port | Rebuild and execute affected targets |
+| `node-npm-ohos-24.22.1.patch` | npm bins, installer and integration test | Repackage and run npm/npx integration |
+| `node-v8-arm-float-abi-24.22.1.patch` | ARM V8 generated-code ABI | Rebuild and execute ARMv7 |
+| `node-test-ohos-24.22.1.patch` | Test environment and HDC transport | Rerun affected tests and transport controls |
+
+The canonical prepared tree includes all layers. Independent build trees need
+the ARM V8 layer only for ARMv7. Production binary, npm and test identities are
+recorded separately so a test-only correction does not imply a new executable.
 
 The reference development fork is `richerfu/node` at
 `d61256d9b9ec59af37d1d8dd4079dbf4626c00da`. The LTS patch migrates its build
@@ -27,7 +39,10 @@ SDK libc++ facilities such as `atomic_ref` and `source_location`.
 
 ARMv7 target objects use `-mfloat-abi=softfp -mfpu=vfpv3`; the V8 snapshot
 generator separately receives `--mfloat-abi=softfp`. Linux ARM32 host tools
-retain their hard-float ABI. The configure helper compiles and executes a
+retain their hard-float ABI. V8 13.6 in this LTS lacks that flag; the ARM layer
+backports the explicit selection and per-assembler ABI state from the newer
+V8 in the pinned reference checkout. This controls both embedded builtins and
+runtime code generation. The configure helper compiles and executes a
 32-bit host probe before accepting this configuration. OHOS's 64-bit `time_t`
 is matched by the OHOS libuv public time structures, including on ARMv7.
 
@@ -65,9 +80,13 @@ package identity and the QEMU image/profile identity.
 
 ## Update the patch
 
-Edit only the pinned patched source. Include new files with `git add -N`,
-export `git diff --binary v24.22.1` to `patch/node-ohos-24.22.1.patch`, regenerate
-the sidecar SHA256 and `manifest.json` patch hash, then verify application to
-a clean exact source tree. Rebuild and rerun runtime validation whenever
-runtime code changes. Generated configurations and binaries do not belong in
-the patch repository.
+Edit only the pinned patched source. Include new files with `git add -N`.
+Each layer's paths are listed under `patch/`. Export each layer against the
+source state immediately preceding it; the test layer modifies the wrapper
+introduced by the core layer, so it must not be exported against the bare tag.
+Regenerate SHA256 sidecars and manifest identities, then run
+`python3 scripts/check-source.py` to compare ordered application in an
+independent exact checkout and verify idempotence.
+Rebuild and rerun runtime validation when compiled code changes; installer/npm
+changes require repackaging and package integration checks. Generated
+configurations and binaries do not belong in the patch repository.

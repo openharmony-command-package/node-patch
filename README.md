@@ -19,6 +19,9 @@ and this reusable port. `process.platform` reports `openharmony`. ICU, OpenSSL,
 SQLite, inspector, workers, WebAssembly and TypeScript stripping keep the LTS
 defaults. Cross compilation follows upstream's default of omitting the Node
 startup snapshot/code cache; V8 snapshots remain enabled.
+The ordered patches cover the core port, npm portability, ARM V8 floating-point
+ABI selection and test environment integration. Entry points and newly installed
+package bins use OHOS's `/system/bin/env`.
 
 ## Install on OHOS
 
@@ -46,6 +49,8 @@ relocatable and does not require setting `LD_LIBRARY_PATH`. The system OHOS
 musl loader/libc remain prerequisites; these are OHOS binaries.
 `env.sh` adds Node to PATH and chooses writable home/temp directories if the
 device shell's defaults are unavailable (HDC may start with `HOME=/`).
+It also points node-gyp at the packaged target headers through
+`npm_package_config_node_gyp_nodedir`; ARMv7 addons use the port's matching libuv ABI.
 
 ## Reproduce
 

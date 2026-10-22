@@ -15,6 +15,13 @@ const { Worker } = require('node:worker_threads');
 const { once } = require('node:events');
 
 const passed = [];
+let completed = false;
+process.once('beforeExit', () => {
+  if (!completed && !process.exitCode) {
+    console.error('runtime smoke ended before all checks completed');
+    process.exitCode = 1;
+  }
+});
 const temporary = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'node-ohos-smoke-'));
 function check(name, fn) {
   return Promise.resolve().then(fn).then(() => {
@@ -37,6 +44,7 @@ async function main() {
     assert.equal(process.versions.modules, '137');
     assert.ok(['arm64', 'arm', 'x64'].includes(process.arch));
     assert.equal(Math.pow(2, 16), 65536);
+    assert.ok(Math.abs(Math.pow(1.5, 1.5) - 1.8371173070873836) < 1e-14);
     assert.equal(new Response().status, 200);
     assert.equal(child(['-p', 'process.arch']), process.arch);
   });
@@ -80,8 +88,13 @@ async function main() {
     const bytes = Buffer.from('0061736d0100000001070160027f7f017f030201000707010361646400000a09010700200020016a0b', 'hex');
     const { instance } = await WebAssembly.instantiate(bytes);
     assert.equal(instance.exports.add(17, 25), 42);
-    function hot(n) { return Math.pow(n, 2) + 0.25; }
-    for (let n = 0; n < 50000; n++) assert.equal(hot(n % 10), (n % 10) ** 2 + 0.25);
+    function hot(base, exponent) { return Math.pow(base, exponent); }
+    const powers = [[1.5, 1.5, 1.8371173070873836],
+                    [2, 0.25, 1.189207115002721], [2, 16, 65536]];
+    for (let n = 0; n < 50000; n++) {
+      const [base, exponent, expected] = powers[n % powers.length];
+      assert.ok(Math.abs(hot(base, exponent) - expected) < 1e-14);
+    }
   });
   await check('worker threads, Atomics and native addon loading', async () => {
     const addonPath = process.env.OHOS_TEST_ADDON;
@@ -96,8 +109,10 @@ async function main() {
       Atomics.store(values, 0, addon.square(9));
       parentPort.postMessage(Atomics.load(values, 0));
     `, { eval: true, workerData: { addon: addonPath, shared: new SharedArrayBuffer(4) } });
-    assert.equal((await once(worker, 'message'))[0], 81);
-    assert.equal((await once(worker, 'exit'))[0], 0);
+    const message = once(worker, 'message');
+    const exited = once(worker, 'exit');
+    assert.equal((await message)[0], 81);
+    assert.equal((await exited)[0], 0);
   });
   await check('SQLite database and prepared statement', () => {
     const { DatabaseSync } = require('node:sqlite');
@@ -164,6 +179,7 @@ async function main() {
   console.log(JSON.stringify({ status: 'passed', version: process.version,
     platform: process.platform, arch: process.arch, checks: passed,
     versions: process.versions }));
+  completed = true;
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => {

@@ -1,0 +1,23 @@
+{
+  "status": "passed",
+  "scope": "host-only HDC transport control",
+  "cases": [
+    {
+      "mode": "reconnect",
+      "exit_code": 0,
+      "hdc_attempts": 2
+    },
+    {
+      "mode": "incomplete",
+      "exit_code": 125,
+      "hdc_attempts": 1
+    },
+    {
+      "mode": "nonzero",
+      "exit_code": 7,
+      "hdc_attempts": 1
+    }
+  ],
+  "patch_sha256": "b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c",
+  "test_patch_sha256": "cb52c0e2c22654d205fb3ed19e809c56338597c779d7411b880f7e34f7eb2b26"
+}

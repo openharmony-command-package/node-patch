@@ -17,6 +17,9 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 LOCK = json.loads((ROOT / 'manifest.json').read_text())
 PATCH = ROOT / 'patch' / LOCK['patch']['filename']
+NPM_PATCH = ROOT / 'patch' / LOCK['npm_patch']['filename'] if LOCK.get('npm_patch') else None
+ARM_ABI_PATCH = ROOT / 'patch' / LOCK['arm_abi_patch']['filename'] if LOCK.get('arm_abi_patch') else None
+TEST_PATCH = ROOT / 'patch' / LOCK['test_patch']['filename'] if LOCK.get('test_patch') else None
 TARGETS = {t['arch']: t for t in LOCK['targets']}
 ALIASES = {'aarch64': 'arm64', 'armv7': 'arm', 'armv7a': 'arm',
            'x86_64': 'x64', **{t['name']: t['arch'] for t in LOCK['targets']}}
@@ -52,6 +55,40 @@ def run(argv, cwd=None, log=None):
 def check_patch():
     if digest(PATCH) != LOCK['patch']['sha256']:
         raise SystemExit('patch differs from manifest; regenerate its identity first')
+    if NPM_PATCH and digest(NPM_PATCH) != LOCK['npm_patch']['sha256']:
+        raise SystemExit('npm patch differs from manifest')
+    if ARM_ABI_PATCH and digest(ARM_ABI_PATCH) != LOCK['arm_abi_patch']['sha256']:
+        raise SystemExit('ARM ABI patch differs from manifest')
+    if TEST_PATCH and digest(TEST_PATCH) != LOCK['test_patch']['sha256']:
+        raise SystemExit('test patch differs from manifest')
+
+
+def apply_file(source, patch):
+    reverse = subprocess.run(['git', 'apply', '--reverse', '--check', str(patch)],
+                             cwd=source, capture_output=True)
+    if reverse.returncode == 0:
+        return
+    run(['git', 'apply', '--check', patch], cwd=source)
+    run(['git', 'apply', patch], cwd=source)
+
+
+def apply_npm(source):
+    if NPM_PATCH:
+        apply_file(source, NPM_PATCH)
+
+
+def apply_arm_abi(source):
+    if ARM_ABI_PATCH:
+        apply_file(source, ARM_ABI_PATCH)
+
+
+def arm_abi_hash(arch):
+    return digest(ARM_ABI_PATCH) if ARM_ABI_PATCH and arch == 'arm' else None
+
+
+def apply_tests(source):
+    if TEST_PATCH:
+        apply_file(source, TEST_PATCH)
 
 
 def apply(source):
@@ -60,13 +97,17 @@ def apply(source):
                                    text=True).strip()
     if head != LOCK['node']['commit']:
         raise SystemExit(f'expected upstream {LOCK["node"]["commit"]}; got {head}')
-    reverse = subprocess.run(['git', 'apply', '--reverse', '--check', str(PATCH)],
-                             cwd=source, capture_output=True)
-    if reverse.returncode == 0:
-        print('patch already applied')
-        return
-    run(['git', 'apply', '--check', PATCH], cwd=source)
-    run(['git', 'apply', PATCH], cwd=source)
+    # Overlay patches can modify lines in the core port. Remove any installed
+    # overlays in reverse order before checking/reapplying the core patch.
+    for patch in [TEST_PATCH, ARM_ABI_PATCH, NPM_PATCH]:
+        if patch and subprocess.run(['git', 'apply', '--reverse', '--check', str(patch)],
+                                    cwd=source, capture_output=True).returncode == 0:
+            run(['git', 'apply', '--reverse', patch], cwd=source)
+    apply_file(source, PATCH)
+    apply_npm(source)
+    apply_arm_abi(source)
+    apply_tests(source)
+    print('all pinned patches applied')
 
 
 def prepare(a):
@@ -122,6 +163,10 @@ def build_source(a, arch):
     if not (source / '.git').exists():
         raise SystemExit('build source needs its own Git directory: ' + str(source))
     if previous.exists() and digest(previous) == digest(PATCH):
+        apply_npm(source)
+        if arch == 'arm':
+            apply_arm_abi(source)
+        apply_tests(source)
         return source
     if previous.exists():
         run(['git', 'apply', '--reverse', '--check', previous], cwd=source)
@@ -133,6 +178,10 @@ def build_source(a, arch):
         run(['git', 'apply', '--check', PATCH], cwd=source)
         run(['git', 'apply', PATCH], cwd=source)
     shutil.copy2(PATCH, previous)
+    apply_npm(source)
+    if arch == 'arm':
+        apply_arm_abi(source)
+    apply_tests(source)
     write_json(base / 'SOURCE-INFO.json', {'commit': LOCK['node']['commit'],
                                          'patch_sha256': digest(PATCH)})
     return source
@@ -160,6 +209,7 @@ def build(a):
         run(argv, log=log)
         write_json(source.parent / 'BUILD-INFO.json', {
             'source_commit': LOCK['node']['commit'], 'patch_sha256': digest(PATCH),
+            'arm_abi_patch_sha256': arm_abi_hash(arch),
             'source_directory': str(source.resolve()),
             'arch': arch, 'image': a.image, 'sdk': LOCK['sdk'],
             'log_sha256': digest(log), 'completed_unix': int(time.time()),
@@ -216,11 +266,27 @@ def inspect(prefix, arch):
         raise SystemExit('distribution provenance/hash mismatch')
     if info['runtime_sha256'] != digest(runtime):
         raise SystemExit('runtime library hash mismatch')
+    if NPM_PATCH and info.get('npm_patch_sha256') != digest(NPM_PATCH):
+        raise SystemExit('distribution npm patch identity mismatch')
+    if info.get('arm_abi_patch_sha256') != arm_abi_hash(arch):
+        raise SystemExit('distribution ARM ABI patch identity mismatch')
+    if TEST_PATCH and info.get('test_patch_sha256') != digest(TEST_PATCH):
+        raise SystemExit('distribution test patch identity mismatch')
+    for entry in ['npm-cli.js', 'npx-cli.js']:
+        first = (prefix / 'lib/node_modules/npm/bin' / entry).read_bytes().splitlines()[0]
+        if first != b'#!/system/bin/env node':
+            raise SystemExit('npm entry point does not use the OHOS interpreter')
+    if info.get('npm_bin_fix_sha256') != digest(prefix / 'lib/node_modules/npm/node_modules/bin-links/lib/fix-bin.js'):
+        raise SystemExit('npm bin-link implementation hash mismatch')
     return {'arch': arch, 'node_sha256': digest(binary),
             'runtime_sha256': digest(runtime), 'elf_dynamic': dynamic}
 
 
 def package_one(a, arch, source, sdk):
+    apply_npm(source)
+    if arch == 'arm':
+        apply_arm_abi(source)
+    apply_tests(source)
     name = f'node-v{LOCK["node"]["version"]}-{TARGETS[arch]["name"]}'
     prefix = ROOT / '.work/products' / name
     if prefix.exists():
@@ -244,9 +310,13 @@ def package_one(a, arch, source, sdk):
     info = {
         'node': LOCK['node'], 'arch': arch, 'platform': 'openharmony',
         'patch_sha256': digest(PATCH), 'sdk': LOCK['sdk'],
+        'npm_patch_sha256': digest(NPM_PATCH) if NPM_PATCH else None,
+        'arm_abi_patch_sha256': arm_abi_hash(arch),
+        'test_patch_sha256': digest(TEST_PATCH) if TEST_PATCH else None,
         'node_sha256': digest(prefix / 'bin/node'),
         'runtime_sha256': digest(prefix / 'lib/libc++_shared.so'),
         'config_sha256': digest(prefix / 'include/node/config.gypi'),
+        'npm_bin_fix_sha256': digest(prefix / 'lib/node_modules/npm/node_modules/bin-links/lib/fix-bin.js'),
         'signing': 'run sign-installed.sh on the target device when code signing is enforced',
     }
     config = ast.literal_eval((source / 'config.gypi').read_text())['variables']

@@ -1,0 +1,4 @@
+deps/v8/src/flags/flag-definitions.h
+deps/v8/src/codegen/arm/assembler-arm.cc
+deps/v8/src/codegen/arm/assembler-arm.h
+deps/v8/src/codegen/arm/macro-assembler-arm.h

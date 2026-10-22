@@ -1,0 +1,67 @@
+diff --git a/test/parallel/test-c-ares.js b/test/parallel/test-c-ares.js
+--- a/test/parallel/test-c-ares.js
++++ b/test/parallel/test-c-ares.js
+@@ -82,7 +82,10 @@
+ // C:\Windows\System32\drivers\etc\hosts
+ // so we disable this test on Windows.
+ // IBMi reports `ENOTFOUND` when get hostname by address 127.0.0.1
+-if (!common.isWindows && !common.isIBMi) {
++// OHOS images may omit /etc/hosts. libc synthesizes localhost in that case,
++// while c-ares legitimately has no reverse record for the loopback address.
++const hasHostsFile = !common.isOpenHarmony || require('fs').existsSync('/etc/hosts');
++if (!common.isWindows && !common.isIBMi && hasHostsFile) {
+   dns.reverse('127.0.0.1', common.mustSucceed((domains) => {
+     assert.ok(Array.isArray(domains));
+   }));
+@@ -90,4 +93,6 @@
+   (async function() {
+     assert.ok(Array.isArray(await dnsPromises.reverse('127.0.0.1')));
+   })().then(common.mustCall());
++} else if (!hasHostsFile) {
++  common.printSkipMessage('OHOS image has no /etc/hosts for loopback reverse lookup');
+ }
+diff --git a/tools/ohos/node-test-wrapper.py b/tools/ohos/node-test-wrapper.py
+--- a/tools/ohos/node-test-wrapper.py
++++ b/tools/ohos/node-test-wrapper.py
+@@ -15,6 +15,7 @@
+ import subprocess
+ import sys
+ import termios
++import time
+ 
+ 
+ SERVER = os.environ.get("OHOS_HDC_SERVER", "127.0.0.1:8710")
+@@ -200,9 +201,17 @@
+     f'cat {stderr_path}; printf %s {shlex.quote(exit_marker)}; printf %s "$rc"; '
+     f"rm -f {stdout_path} {stderr_path}"
+ )
+-result = subprocess.run(
+-    [HDC, "-s", SERVER, "-t", TARGET, "shell", remote],
+-    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
++for attempt in range(3):
++    result = subprocess.run(
++        [HDC, "-s", SERVER, "-t", TARGET, "shell", remote],
++        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
++    # This exact client-side diagnostic means no connection to the local HDC
++    # server was established, so the guest command has not been submitted.
++    # Missing/truncated markers after submission must never cause a replay.
++    if (result.stdout + result.stderr).strip() != b"Connect server failed":
++        break
++    if attempt < 2:
++        time.sleep(0.25 * (attempt + 1))
+ 
+ stdout_end = result.stdout.find(stdout_marker.encode())
+ exit_start = result.stdout.rfind(exit_marker.encode())
+diff --git a/test/parallel/test-fs-rmSync-special-char-additional-error.js b/test/parallel/test-fs-rmSync-special-char-additional-error.js
+--- a/test/parallel/test-fs-rmSync-special-char-additional-error.js
++++ b/test/parallel/test-fs-rmSync-special-char-additional-error.js
+@@ -5,6 +5,9 @@
+ const fs = require('node:fs');
+ const path = require('node:path');
+ const { execSync } = require('child_process');
++
++if (!common.isWindows && process.getuid() === 0)
++  common.skip('root bypasses directory permission checks');
+ 
+ tmpdir.refresh(); // Prepare a clean temporary directory
+ 

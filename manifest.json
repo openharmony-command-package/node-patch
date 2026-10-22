@@ -73,5 +73,21 @@
         "sha256": "a1173c39b4bd9ae3e46de176867b501af51eff605466811b86d8370caeccd7ca"
       }
     ]
+  },
+  "npm_patch": {
+    "filename": "node-npm-ohos-24.22.1.patch",
+    "sha256": "ae111a3a1d473cdbdaedef3ba9b40e5da64b15e6a07bfee61b340b88ba1182e7",
+    "scope": "OHOS npm/corepack entry points and installed bin shebangs"
+  },
+  "arm_abi_patch": {
+    "filename": "node-v8-arm-float-abi-24.22.1.patch",
+    "sha256": "dddad5a6474a00c8bb2e59a5ee1c6da2bc4b0dbd0c29059c0f19e8e24610840c",
+    "scope": "V8 ARM code generation; backport explicit mfloat_abi selection for hard-float host to softfp OHOS snapshots",
+    "reference_commit": "d61256d9b9ec59af37d1d8dd4079dbf4626c00da"
+  },
+  "test_patch": {
+    "filename": "node-test-ohos-24.22.1.patch",
+    "sha256": "cb52c0e2c22654d205fb3ed19e809c56338597c779d7411b880f7e34f7eb2b26",
+    "scope": "OHOS test environment prerequisites and HDC pre-submission reconnect; no production binary changes"
   }
 }

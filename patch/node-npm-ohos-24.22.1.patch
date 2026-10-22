@@ -1,0 +1,105 @@
+diff --git a/deps/npm/node_modules/bin-links/lib/fix-bin.js b/deps/npm/node_modules/bin-links/lib/fix-bin.js
+index 453bd4f3e9..282f88be33 100644
+--- a/deps/npm/node_modules/bin-links/lib/fix-bin.js
++++ b/deps/npm/node_modules/bin-links/lib/fix-bin.js
+@@ -1,5 +1,5 @@
+ // make sure that bins are executable, and that they don't have
+-// windows line-endings on the hashbang line.
++// windows line-endings on the hashbang line. OHOS uses /system/bin/env.
+ const {
+   chmod,
+   open,
+@@ -15,6 +15,10 @@ const isWindowsHashBang = buf =>
+   buf[1] === '!'.charCodeAt(0) &&
+   /^#![^\n]+\r\n/.test(buf.toString())
+ 
++const needsHashbangFix = buf => isWindowsHashBang(buf) ||
++  (process.platform === 'openharmony' &&
++    /^#![ \t]*\/usr\/bin\/env(?=[ \t])/.test(buf.toString()))
++
+ const isWindowsHashbangFile = file => {
+   const FALSE = () => false
+   return open(file, 'r').then(fh => {
+@@ -22,7 +26,7 @@ const isWindowsHashbangFile = file => {
+     return fh.read(buf, 0, 2048, 0)
+       .then(
+         () => {
+-          const isWHB = isWindowsHashBang(buf)
++          const isWHB = needsHashbangFix(buf)
+           return fh.close().then(() => isWHB, () => isWHB)
+         },
+         // don't leak FD if read() fails
+@@ -32,8 +36,13 @@ const isWindowsHashbangFile = file => {
+ }
+ 
+ const dos2Unix = file =>
+-  readFile(file, 'utf8').then(content =>
+-    writeFileAtomic(file, content.replace(/^(#![^\n]+)\r\n/, '$1\n')))
++  readFile(file, 'utf8').then(content => {
++    content = content.replace(/^(#![^\n]+)\r\n/, '$1\n')
++    if (process.platform === 'openharmony') {
++      content = content.replace(/^#![ \t]*\/usr\/bin\/env(?=[ \t])/, '#!/system/bin/env')
++    }
++    return writeFileAtomic(file, content)
++  })
+ 
+ const fixBin = (file, mode = execMode) => chmod(file, mode)
+   .then(() => isWindowsHashbangFile(file))
+diff --git a/test/parallel/test-ohos-npm-bin-links.js b/test/parallel/test-ohos-npm-bin-links.js
+new file mode 100644
+index 0000000000..7f798f9325
+--- /dev/null
++++ b/test/parallel/test-ohos-npm-bin-links.js
+@@ -0,0 +1,29 @@
++'use strict';
++const common = require('../common');
++if (!common.isOpenHarmony) common.skip('OHOS shebang integration');
++const assert = require('node:assert/strict');
++const fs = require('node:fs/promises');
++const path = require('node:path');
++const { execFileSync } = require('node:child_process');
++const tmpdir = require('../common/tmpdir');
++const fixBin = require('../../deps/npm/node_modules/bin-links/lib/fix-bin');
++
++tmpdir.refresh();
++async function main() {
++  for (const [name, newline] of [['lf', '\n'], ['crlf', '\r\n']]) {
++    const executable = path.join(tmpdir.path, name);
++    await fs.writeFile(executable,
++                       `#!/usr/bin/env node${newline}` +
++                       'console.log(process.argv.slice(2).join(","));\n');
++    await fixBin(executable);
++    assert.equal(execFileSync(executable, ['OHOS', 'npm'], { encoding: 'utf8' }), 'OHOS,npm\n');
++    assert.ok((await fs.stat(executable)).mode & 0o100);
++  }
++  const ordinary = path.join(tmpdir.path, 'ordinary');
++  const content = '#!/bin/sh\nprintf OHOS_SHELL\n';
++  await fs.writeFile(ordinary, content);
++  await fixBin(ordinary);
++  assert.equal(await fs.readFile(ordinary, 'utf8'), content);
++  assert.equal(execFileSync(ordinary, { encoding: 'utf8' }), 'OHOS_SHELL');
++}
++main().catch((error) => { console.error(error); process.exitCode = 1; });
+diff --git a/tools/install.py b/tools/install.py
+index 573d7423c9..d622223512 100755
+--- a/tools/install.py
++++ b/tools/install.py
+@@ -109,6 +109,18 @@ def package_files(options, action, name, bins):
+     if action == uninstall:
+       action(options, [link_path], os.path.join('bin', bin_name))
+     elif action == install:
++      if options.variables.get('OS') == 'openharmony':
++        # /usr/bin/env is absent on OHOS. Keep JS entry points and their
++        # symlinks while selecting the system's actual env interpreter.
++        installed_bin = abspath(options.install_path, target_path, bin_target)
++        with open(installed_bin, 'r+b') as executable:
++          content = executable.read()
++          updated = re.sub(rb'\A#![ \t]*/usr/bin/env(?=[ \t])',
++                           b'#!/system/bin/env', content, count=1)
++          if updated != content:
++            executable.seek(0)
++            executable.write(updated)
++            executable.truncate()
+       try_symlink(options, os.path.join('../lib/node_modules', name, bin_target), link_path)
+     else:
+       assert 0  # unhandled action type

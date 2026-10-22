@@ -1,0 +1,130 @@
+diff --git a/deps/v8/src/codegen/arm/assembler-arm.cc b/deps/v8/src/codegen/arm/assembler-arm.cc
+index f424613a68..989e70fd97 100644
+--- a/deps/v8/src/codegen/arm/assembler-arm.cc
++++ b/deps/v8/src/codegen/arm/assembler-arm.cc
+@@ -266,6 +266,26 @@ void CpuFeatures::ProbeImpl(bool cross_compile) {
+   CpuFeatures::supports_wasm_simd_128_ = CpuFeatures::SupportsWasmSimd128();
+ }
+ 
++// Select the generated-code ABI independently of the compiler's host ABI.
++// In particular, Linux ARM hard-float mksnapshot emits OHOS soft-float builtins.
++static bool IsEabiHardFloat() {
++  const char* arm_fpu_abi = v8_flags.mfloat_abi;
++  if (strcmp(arm_fpu_abi, "hardfp") == 0) {
++    return true;
++  } else if (strcmp(arm_fpu_abi, "softfp") == 0) {
++    return false;
++  } else if (strcmp(arm_fpu_abi, "auto") == 0) {
++#ifdef __arm__
++    return base::OS::ArmUsingHardFloat();
++#elif USE_EABI_HARDFLOAT
++    return true;
++#else
++    return false;
++#endif
++  }
++  UNREACHABLE();
++}
++
+ void CpuFeatures::PrintTarget() {
+   const char* arm_arch = nullptr;
+   const char* arm_target_type = "";
+@@ -302,13 +322,7 @@ void CpuFeatures::PrintTarget() {
+   arm_fpu = " vfp2";
+ #endif
+ 
+-#ifdef __arm__
+-  arm_float_abi = base::OS::ArmUsingHardFloat() ? "hard" : "softfp";
+-#elif USE_EABI_HARDFLOAT
+-  arm_float_abi = "hard";
+-#else
+-  arm_float_abi = "softfp";
+-#endif
++  arm_float_abi = IsEabiHardFloat() ? "hard" : "softfp";
+ 
+ #if defined __arm__ && (defined __thumb__) || (defined __thumb2__)
+   arm_thumb = " thumb";
+@@ -323,13 +337,7 @@ void CpuFeatures::PrintFeatures() {
+          CpuFeatures::IsSupported(ARMv8), CpuFeatures::IsSupported(ARMv7),
+          CpuFeatures::IsSupported(VFPv3), CpuFeatures::IsSupported(VFP32DREGS),
+          CpuFeatures::IsSupported(NEON), CpuFeatures::IsSupported(SUDIV));
+-#ifdef __arm__
+-  bool eabi_hardfloat = base::OS::ArmUsingHardFloat();
+-#elif USE_EABI_HARDFLOAT
+-  bool eabi_hardfloat = true;
+-#else
+-  bool eabi_hardfloat = false;
+-#endif
++  bool eabi_hardfloat = IsEabiHardFloat();
+   printf(" USE_EABI_HARDFLOAT=%d\n", eabi_hardfloat);
+ }
+ 
+@@ -525,7 +533,8 @@ Assembler::Assembler(const AssemblerOptions& options,
+     : AssemblerBase(options, std::move(buffer)),
+       pending_32_bit_constants_(),
+       scratch_register_list_(DefaultTmpList()),
+-      scratch_vfp_register_list_(DefaultFPTmpList()) {
++      scratch_vfp_register_list_(DefaultFPTmpList()),
++      use_eabi_hardfloat_(IsEabiHardFloat()) {
+   reloc_info_writer.Reposition(buffer_start_ + buffer_->size(), pc_);
+   constant_pool_deadline_ = kMaxInt;
+   const_pool_blocked_nesting_ = 0;
+diff --git a/deps/v8/src/codegen/arm/assembler-arm.h b/deps/v8/src/codegen/arm/assembler-arm.h
+index 4907854de3..a9d5f4b0d4 100644
+--- a/deps/v8/src/codegen/arm/assembler-arm.h
++++ b/deps/v8/src/codegen/arm/assembler-arm.h
+@@ -337,6 +337,8 @@ class V8_EXPORT_PRIVATE Assembler : public AssemblerBase {
+     GetCode(isolate, desc, kNoSafepointTable, kNoHandlerTable);
+   }
+ 
++  bool use_eabi_hardfloat() const { return use_eabi_hardfloat_; }
++
+   // Label operations & relative jumps (PPUM Appendix D)
+   //
+   // Takes a branch opcode (cc) and a label (L) and generates
+@@ -1291,6 +1293,7 @@ class V8_EXPORT_PRIVATE Assembler : public AssemblerBase {
+   // Scratch registers available for use by the Assembler.
+   RegList scratch_register_list_;
+   VfpRegList scratch_vfp_register_list_;
++  const bool use_eabi_hardfloat_;
+ 
+  private:
+   // Avoid overflows for displacements etc.
+diff --git a/deps/v8/src/codegen/arm/macro-assembler-arm.h b/deps/v8/src/codegen/arm/macro-assembler-arm.h
+index 4eac103f33..217f022b73 100644
+--- a/deps/v8/src/codegen/arm/macro-assembler-arm.h
++++ b/deps/v8/src/codegen/arm/macro-assembler-arm.h
+@@ -720,17 +720,6 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
+   void TruncateDoubleToI(Isolate* isolate, Zone* zone, Register result,
+                          DwVfpRegister double_input, StubCallMode stub_mode);
+ 
+-  // EABI variant for double arguments in use.
+-  bool use_eabi_hardfloat() {
+-#ifdef __arm__
+-    return base::OS::ArmUsingHardFloat();
+-#elif USE_EABI_HARDFLOAT
+-    return true;
+-#else
+-    return false;
+-#endif
+-  }
+-
+   // Compute the start of the generated instruction stream from the current PC.
+   // This is an alternative to embedding the {CodeObject} handle as a reference.
+   void ComputeCodeStartAddress(Register dst);
+diff --git a/deps/v8/src/flags/flag-definitions.h b/deps/v8/src/flags/flag-definitions.h
+index 730f190242..a1ad7b3f13 100644
+--- a/deps/v8/src/flags/flag-definitions.h
++++ b/deps/v8/src/flags/flag-definitions.h
+@@ -2424,6 +2424,11 @@ DEFINE_BOOL(enable_popcnt, true,
+ DEFINE_STRING(arm_arch, ARM_ARCH_DEFAULT,
+               "generate instructions for the selected ARM architecture if "
+               "available: armv6, armv7, armv7+sudiv or armv8")
++#if defined(V8_TARGET_ARCH_ARM)
++DEFINE_STRING(mfloat_abi, "auto",
++              "selects the ARM FP ABI to use: softfp, hardfp or auto. "
++              "available: softfp,hardfp or auto")
++#endif
+ DEFINE_BOOL(force_long_branches, false,
+             "force all emitted branches to be in long mode (MIPS/PPC only)")
+ DEFINE_STRING(mcpu, "auto", "enable optimization for specific cpu")

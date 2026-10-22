@@ -44,6 +44,8 @@ def provision(a):
     prefix = ROOT / '.work/products' / name
     archive = ROOT / 'dist' / (name + '.tar.gz')
     manage.inspect(prefix, a.arch)
+    if json.loads((prefix / 'BUILD-INFO.json').read_text()).get('npm_patch_sha256') != manage.digest(manage.NPM_PATCH):
+        raise SystemExit('package the current npm portability patch before provisioning')
     if not archive.is_file():
         raise SystemExit('package the target before provisioning')
     work = ROOT / '.work/qemu-support' / a.arch
@@ -83,7 +85,6 @@ tar -xzf runtime.tar.gz -C install
 tar -xzf support.tar.gz
 chmod 755 test-bin/*
 prefix={GUEST}/install/{name}
-ln -sfn "$prefix/lib" lib
 export BINARY_SIGN_TOOL={GUEST}/test-bin/binary-sign-tool
 sh "$prefix/sign-installed.sh" "$prefix"
 for binary in test-bin/pseudo-tty test-bin/rlimit-exec test-bin/stty test-bin/ohos-napi-probe.node test-bin/cxx20-smoke; do
@@ -96,8 +97,8 @@ ln -sf "$prefix/bin/npx" test-bin/npx
 mkdir -p out/Release
 ln -sf "$prefix/bin/node" out/Release/node
 export PATH="$prefix/bin:{GUEST}/test-bin:/system/bin:/bin"
-node -p 'JSON.stringify({version:process.version,arch:process.arch,platform:process.platform,lts:process.release.lts})'
-test-bin/cxx20-smoke
+node -p 'JSON.stringify({{version:process.version,arch:process.arch,platform:process.platform,lts:process.release.lts}})'
+LD_LIBRARY_PATH="$prefix/lib" test-bin/cxx20-smoke
 echo OHOS_CXX20_SMOKE_PASSED
 ''', timeout=240), end='')
     signed_hashes = qemu.shell(c, f'sha256sum {shlex.quote(GUEST + "/install/" + name + "/bin/node")} '
@@ -107,6 +108,7 @@ echo OHOS_CXX20_SMOKE_PASSED
         'arch': a.arch, 'guest_prefix': GUEST + '/install/' + name,
         'archive_sha256': manage.digest(archive), 'package': info,
         'support_sha256': manage.digest(payload),
+        'runtime_smoke_sha256': manage.digest(ROOT / 'tests/runtime-smoke.js'),
         'signer_sha256': manage.digest(a.signer.resolve()), 'qemu': state,
         'signed_guest_hashes': signed_hashes,
         'provisioned_at': datetime.now(timezone.utc).isoformat(),
@@ -119,11 +121,18 @@ def smoke(a):
     info = json.loads(provisioned.read_text())
     if info['package']['patch_sha256'] != manage.digest(manage.PATCH):
         raise SystemExit('guest was provisioned with a different patch')
+    if info['package'].get('npm_patch_sha256') != manage.digest(manage.NPM_PATCH):
+        raise SystemExit('guest was provisioned with a different npm patch')
+    if info['package'].get('arm_abi_patch_sha256') != manage.arm_abi_hash(a.arch):
+        raise SystemExit('guest was provisioned with a different ARM ABI patch')
     prefix = info['guest_prefix']
     actual_hashes = qemu.shell(c, f'sha256sum {shlex.quote(prefix + "/bin/node")} '
                                 f'{shlex.quote(prefix + "/lib/libc++_shared.so")}')
     if actual_hashes != info['signed_guest_hashes']:
         raise SystemExit('installed guest binary/runtime changed since provisioning')
+    smoke_hash = qemu.shell(c, f'sha256sum {GUEST}/port-tests/runtime-smoke.js').split()[0]
+    if smoke_hash != info.get('runtime_smoke_sha256'):
+        raise SystemExit('guest smoke script differs from the provisioned support payload')
     script = f'''
 set -e
 export NODE_HOME={shlex.quote(prefix)}
@@ -163,6 +172,10 @@ rm -rf "$run"
             raise RuntimeError('missing successful runtime/npm records')
         report = {'status': 'passed', 'runtime': records[0], 'npm': '11.19.1',
                   'npx': '11.19.1', 'patch_sha256': manage.digest(manage.PATCH),
+                  'npm_patch_sha256': manage.digest(manage.NPM_PATCH),
+                  'arm_abi_patch_sha256': manage.arm_abi_hash(a.arch),
+                  'test_patch_sha256': manage.digest(manage.TEST_PATCH),
+                  'runtime_smoke_sha256': smoke_hash,
                   'cxx20_and_libm_abi': 'passed',
                   'upstream_commit': manage.LOCK['node']['commit'],
                   'node_sha256': info['package']['node_sha256'],
@@ -185,17 +198,29 @@ def deploy_source(a):
     names = subprocess.check_output(['git', 'ls-files', '-z'], cwd=canonical).split(b'\0')
     archive = ROOT / '.work/qemu-support' / a.arch / 'node-test-source.tar.gz'
     with tarfile.open(archive, 'w:gz', compresslevel=1) as f:
+        directories = set()
+
+        def add_file(base, name):
+            # Toybox resolves each entry before creating implicit parents.
+            # Explicit directory records also handle repeated path components
+            # such as node-gyp/gyp/pylib/gyp correctly.
+            for parent in reversed(Path(name).parents):
+                if str(parent) != '.' and str(parent) not in directories:
+                    f.add(base / parent, arcname=str(parent), recursive=False)
+                    directories.add(str(parent))
+            f.add(base / name, arcname=name, recursive=False)
+
         for encoded in names:
             if encoded:
                 name = os.fsdecode(encoded)
                 p = canonical / name
                 if p.exists() or p.is_symlink():
-                    f.add(p, arcname=name, recursive=False)
-        f.add(source / 'config.gypi', arcname='config.gypi')
+                    add_file(canonical, name)
+        add_file(source, 'config.gypi')
         for suite in ['addons', 'js-native-api', 'node-api', 'sqlite']:
             for p in (source / 'test' / suite).rglob('*'):
                 if p.is_file() and p.suffix in ['.node', '.so'] and '/obj.target/' not in str(p):
-                    f.add(p, arcname=str(p.relative_to(source)))
+                    add_file(source, str(p.relative_to(source)))
     print(qemu.hdc(c, 'file', 'send', archive, GUEST + '/test-source.tar.gz'), end='')
     print(qemu.shell(c, f'''
 set -e
@@ -263,6 +288,9 @@ def upstream(a):
               'skipped': len(skipped), 'unexpected_failures': failures,
               'upstream_flaky_failures': flaky, 'exit_code': result.returncode,
               'patch_sha256': manage.digest(manage.PATCH),
+              'npm_patch_sha256': manage.digest(manage.NPM_PATCH),
+              'arm_abi_patch_sha256': manage.arm_abi_hash(a.arch),
+              'test_patch_sha256': manage.digest(manage.TEST_PATCH),
               'node_sha256': provisioned['package']['node_sha256'],
               'upstream_commit': manage.LOCK['node']['commit'],
               'duration_seconds': time.monotonic() - started,

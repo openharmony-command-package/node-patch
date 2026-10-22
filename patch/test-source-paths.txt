@@ -1,0 +1,3 @@
+test/parallel/test-c-ares.js
+tools/ohos/node-test-wrapper.py
+test/parallel/test-fs-rmSync-special-char-additional-error.js

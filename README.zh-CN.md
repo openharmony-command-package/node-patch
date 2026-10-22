@@ -16,6 +16,8 @@ ARM64、ARMv7 和 x86_64 三架构发行包。该版本在 2026-10-22 经官方�
 匹配的 SDK C++ 运行库、许可证、构建信息和可复用的补丁/脚本。保留 ICU、OpenSSL、
 SQLite、inspector、工作线程、WebAssembly 和 TypeScript 类型擦除等 LTS 默认功能。
 遵循上游交叉编译默认行为，不嵌入 Node 启动快照和代码缓存；V8 快照保持启用。
+补丁按顺序覆盖核心移植、npm 适配、ARM V8 浮点 ABI 选择及测试环境适配。
+npm/npx 入口及安装后命令使用 OHOS 实际提供的 `/system/bin/env`，可直接执行。
 
 ## 在设备上使用
 
@@ -41,6 +43,8 @@ node -p 'process.platform + " " + process.arch'
 `LD_LIBRARY_PATH`。目标机须提供 OHOS 的 musl loader/libc。
 `env.sh` 设置 PATH；设备 shell 的 HOME/TMPDIR 不可写时，自动选用发行目录下的
 可写路径，兼容 HDC 默认 `HOME=/` 的环境。
+同时设置 `npm_package_config_node_gyp_nodedir`，让 node-gyp 使用随包的目标头文件，保持 ARMv7
+扩展与本移植版 libuv 的 ABI 一致。
 
 ## 复现构建
 

@@ -13,4 +13,5 @@ if [ -z "${TMPDIR:-}" ] || [ ! -d "$TMPDIR" ] || [ ! -w "$TMPDIR" ]; then
 fi
 mkdir -p "$HOME" "$TMPDIR" || return 1
 PATH="$NODE_HOME/bin:$PATH"
-export NODE_HOME HOME TMPDIR PATH
+npm_package_config_node_gyp_nodedir=${npm_package_config_node_gyp_nodedir:-$NODE_HOME}
+export NODE_HOME HOME TMPDIR PATH npm_package_config_node_gyp_nodedir
