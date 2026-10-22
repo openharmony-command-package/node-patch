@@ -16,10 +16,11 @@ package packing and installation, executable shims and lifecycle scripts.
 
 These run inside checksum-pinned full OHOS systems. ARM64 uses HVF on this
 macOS ARM64 host; ARMv7 and x86_64 use TCG. Each instance has private disks,
-ports and state. ARMv7 uses the `go-patch` POSIX image profile: the private
+ports and state. ARMv7 and x86_64 use the POSIX image profile: the private
 foundation/graphic critical flags are disabled and those graphical services
-are stopped because the fixed image otherwise panics during boot. This is
-a POSIX runtime test, and does not certify the stock ARMv7 desktop services.
+are stopped because repeated graphical-service crashes trigger init's kernel
+panic. The x86_64 failure was captured before any Node binary was installed.
+This is a POSIX runtime test and does not certify stock desktop services.
 
 ## Reproduce full-system checks
 
@@ -33,7 +34,7 @@ python3 scripts/test-qemu.py --arch arm64 smoke
 
 For ARMv7 use QEMU architecture `armv7a`, port 5582, memory 3072,
 `--profile posix --vnc-display 82`, and test architecture `arm`.
-For x64 use QEMU architecture `x86_64`, port 5583, and test architecture `x64`.
+For x64 use QEMU architecture `x86_64`, port 5583, `--profile posix`, and test architecture `x64`.
 The Node arch aliases and loader identities are documented in the README.
 
 ## Upstream tests and native fixtures

@@ -1,0 +1,9 @@
+{
+  "status": "failed-before-node-deployment",
+  "arch": "x64",
+  "cause": "Repeated foundation graphical-service crashes made init trigger sysrq kernel panic",
+  "image_sha256": "a1173c39b4bd9ae3e46de176867b501af51eff605466811b86d8370caeccd7ca",
+  "serial_log_sha256": "9fd37165484292574d0403438908df1d36ae5a39df64fbfbecc30cdba3523175",
+  "profile_used_for_retry": "posix; only private foundation/graphic critical flags changed and those services stopped",
+  "node_deployed": false
+}

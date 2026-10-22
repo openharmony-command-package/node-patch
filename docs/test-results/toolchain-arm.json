@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "arch": "arm",
+  "scope": "full-system C++20 polyfill and real llround/libm ABI",
+  "patch_sha256": "b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c",
+  "source_sha256": "3dd0f014467ad4fbdf465770c9583b431de4ae798567e6106ef53dd5234d776d",
+  "runtime_sha256": "33cb995c2e2690062c974159b86a21116ab0accd3575c9819bd8bc833ba4784d",
+  "probe_sha256": "9d51a56673d8f8db57153f277f6363bc85fa54d50a35762937cda575cb0c9756",
+  "signed_guest_output": "10-23 07:48:37.341 INFO  - add codesign section success\n10-23 07:48:40.407 INFO  - write code sign data success\n10-23 07:48:40.494 INFO  - sign success\n10-23 07:48:41.987 INFO  - add codesign section success\n10-23 07:48:42.101 INFO  - write code sign data success\n10-23 07:48:42.109 INFO  - sign success\nOHOS_CXX20_ABI_PASSED\n644da04b1f47164df452c374116b2bcd8dbb6b90bedf84a0061c8cf21e869ddd  bin/cxx20-smoke\n8c917443375ba6ac88dc6ee714c030b360b16ceaf78c17e47719bff697315617  lib/libc++_shared.so\n",
+  "qemu": {
+    "pid": 20515,
+    "port": 5582,
+    "server": 18781,
+    "hdc": "hdc",
+    "archive_sha256": "98dda34c8120948605d36d3f2d546086a2c8e2370e24aa8f06f95d6eaac3ce25",
+    "profile": "posix",
+    "qmp": "/Volumes/PSSD/node-patch-work/qemu/armv7a/qmp.sock",
+    "memory_mib": 3072,
+    "power_policy": "powermgr stopped during headless Node.js tests"
+  }
+}

@@ -49,7 +49,7 @@ def state_path(a):
 
 
 def posix_profile(a, package):
-    """Tolerate the pinned ARMv7 image's unrelated GUI-service crash.
+    """Tolerate a pinned headless image's unrelated GUI-service crash.
 
     Change only the critical flag byte in our offline ext4 copy. Keeping the
     inode preserves its ownership, mode and SELinux xattrs. Every read and
@@ -68,7 +68,7 @@ def posix_profile(a, package):
         json.loads(original)
         matches = list(re.finditer(rb'("critical"\s*:\s*\[\s*)([01])(?=\s*,)', original))
         if len(matches) != 1:
-            raise SystemExit('unrecognized private ARMv7 configuration: ' + path)
+            raise SystemExit('unrecognized private service configuration: ' + path)
         blocks = [int(value) for value in query('blocks ' + path).split()]
         match = matches[0]
         with open(image, 'r+b') as stream:
@@ -144,7 +144,7 @@ def boot(a):
         raise SystemExit('--reuse-images requires an existing private image')
     elif a.profile == 'stock' and (dest / 'profile.json').exists():
         raise SystemExit('private image contains POSIX profile edits; restore pristine disks for a stock run')
-    if a.profile == 'posix' and a.arch == 'armv7a':
+    if a.profile == 'posix':
         posix_profile(a, package)
     launcher = package / 'launch/qemu_run.sh'
     s = launcher.read_text()
