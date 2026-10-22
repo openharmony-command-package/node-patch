@@ -77,9 +77,9 @@
   "cxx20_and_libm_abi": "passed",
   "upstream_commit": "ce7aaf1cee78b8cf0ce17364260535c418d3ed26",
   "node_sha256": "88c582d83b046c1b08222f1824443967b041f16209ec06aedf577dcc40f7c845",
-  "archive_sha256": "5f770bc36d2454efaddb32dcc5fe003778178736feeea17f57d5a976b126f4aa",
-  "signed_guest_hashes": "a8be029ef1761263db3ece07895921eb554506725b3c2c8f71c9d516f2fa0c7b  /data/local/tmp/node-patch/install/node-v24.22.1-openharmony-armv7a/bin/node\nfc23d4007c375747028894b9094201e9949148cd85a662569e0875ec3e16acec  /data/local/tmp/node-patch/install/node-v24.22.1-openharmony-armv7a/lib/libc++_shared.so\n",
-  "log_sha256": "685ca4ea8ed109b2e6bf4ce41980c9b846a7be1f69253e9f6e71722fa4b70ced",
+  "archive_sha256": "157426f74f0bc9c6a7ad3c603a07408d6f459448ac6f48b99d7a291df9ec38e6",
+  "signed_guest_hashes": "ced811f16ed5da48a2ec920f1ecf8cb70e242f051b4bd71d90c277b2f143b215  /data/local/tmp/node-patch/install/node-v24.22.1-openharmony-armv7a/bin/node\n0ea5dbd47bab8bb71c4b52bf22129f4c6371349d12d7aaf3ab31ce95afc8c80a  /data/local/tmp/node-patch/install/node-v24.22.1-openharmony-armv7a/lib/libc++_shared.so\n",
+  "log_sha256": "d03d3b3c5ac75eae1d5679dcc3cc364fbe1983ce1ab0db380fc193a35e3892b6",
   "qemu": {
     "pid": 58350,
     "port": 5582,
@@ -91,5 +91,5 @@
     "memory_mib": 3072,
     "power_policy": "powermgr stopped during headless Node.js tests"
   },
-  "completed_at": "2026-10-22T18:31:05.436840+00:00"
+  "completed_at": "2026-10-22T19:47:49.742462+00:00"
 }

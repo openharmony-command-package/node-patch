@@ -7,6 +7,24 @@ source, patch, binary and system image. A successful compilation alone is not
 runtime certification. Only checks with saved successful reports count as
 completed.
 
+## Recorded upstream results
+
+All registered cases in the selections below completed. Counts distinguish
+passing cases from explicit platform/build skips.
+
+| Node arch | Upstream selection and registered cases | Passed / skipped | Native registered: passed / skipped | TTY passed / registered |
+|---|---|---|---|---|
+| `arm64` | complete default suite: 5555 | 5132 / 423 | 181: 175 / 6 | 40 / 40 |
+| `arm` | architecture selection: 94 | 92 / 2 | 181: 175 / 6 | 40 / 40 |
+| `x64` | architecture selection: 95 | 93 / 2 | 181: 175 / 6 | 40 / 40 |
+
+ARM64's default result combines the complete baseline and 16 explicit
+rechecks after environment/helper corrections. The original 16 failures and
+both evidence hashes remain in `upstream-arm64-validated-default.json`.
+Each architecture also built 109 native fixtures. Final archive-level
+runtime/npm/npx/Corepack evidence is kept in the external smoke reports and
+`summary.json` after packaging.
+
 ## Runtime and package integration
 
 `tests/runtime-smoke.js` checks LTS/platform identity, ARM floating point,
@@ -99,6 +117,12 @@ successful OHOS rechecks distinguish that environment issue from runtime code.
 The loopback c-ares reverse check requires `/etc/hosts`, which these images
 omit. It is skipped only when that OHOS prerequisite is absent. The directory
 permission-denial test skips root, which legitimately bypasses those permissions.
+
+The six native-suite skips on all three architectures cover three unavailable
+OpenSSL engine fixtures, the Windows-only handle API, the OHOS
+`RTLD_GLOBAL` cross-addon case and SEA addon injection. The saved TAP logs
+contain each reason. SEA injection and cross-addon global symbol loading
+remain outside this release's validated scope.
 
 These QEMU checks cover the native/POSIX runtime. They do not replace physical
 device, application sandbox or device-specific signing policy validation.

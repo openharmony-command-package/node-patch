@@ -15,7 +15,7 @@
       "WebAssembly and JIT arithmetic",
       "worker threads, Atomics and native addon loading",
       "SQLite database and prepared statement",
-      "DNS and TCP loopback",
+      "DNS lookup, c-ares resolution and TCP loopback",
       "UDP loopback",
       "HTTP server and fetch",
       "HTTPS and TLS handshake"
@@ -56,12 +56,30 @@
   "npx": "11.19.1",
   "patch_sha256": "b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c",
   "npm_patch_sha256": "ae111a3a1d473cdbdaedef3ba9b40e5da64b15e6a07bfee61b340b88ba1182e7",
+  "arm_abi_patch_sha256": null,
+  "test_patch_sha256": "cb52c0e2c22654d205fb3ed19e809c56338597c779d7411b880f7e34f7eb2b26",
+  "runtime_smoke_sha256": "07891aaba8a2b06ee9f0446f35f0c71f4887ecc8cbcf06b7519f3725c978acbc",
+  "corepack_smoke_sha256": "27fb167ba4057ccc24687ce0bd4d8f525d0a19c5904c1b979d081b463f76157c",
+  "corepack": {
+    "component": "corepack",
+    "status": "passed",
+    "version": "0.36.0",
+    "commands": [
+      "npm",
+      "npx",
+      "pnpm",
+      "pnpx",
+      "yarn",
+      "yarnpkg"
+    ],
+    "scope": "CLI, enable/disable and executable offline shims"
+  },
   "cxx20_and_libm_abi": "passed",
   "upstream_commit": "ce7aaf1cee78b8cf0ce17364260535c418d3ed26",
   "node_sha256": "f0e9d4c49e1fa27a80dd11263076028c3c20a9660c49ffd0436625f35b752b05",
-  "archive_sha256": "80f209f0774cb0626ce7dc65cd07ea3b489c0e84979f7b8e5f6c0ea55a792a54",
-  "signed_guest_hashes": "ae44b830f9117c55922d2424ec6944722ef9d5efa2c8d2d455f486874008feec  /data/local/tmp/node-patch/install/node-v24.22.1-openharmony-arm64/bin/node\n3d155e50cb21bb9554cdaa87ade9de28c168dfacc559551161dd0aae5d8d92cf  /data/local/tmp/node-patch/install/node-v24.22.1-openharmony-arm64/lib/libc++_shared.so\n",
-  "log_sha256": "188841c4bdf5430a91e88967abc4410402eec0a8b8713ff00ebd8b573e14684d",
+  "archive_sha256": "c5a923e1f1fc2b6bfade0efe5a181b5b38be3802dd4a75d6ec708deb8c30c6af",
+  "signed_guest_hashes": "f202fccd4037778488d7d819b0ec974360a7b545e2c0e21e23a5856a14b39d68  /data/local/tmp/node-patch/install/node-v24.22.1-openharmony-arm64/bin/node\na02d92e756ead6530ff9e34243e1e7c79ef494dda6bed84a38f529f44eb85e63  /data/local/tmp/node-patch/install/node-v24.22.1-openharmony-arm64/lib/libc++_shared.so\n",
+  "log_sha256": "8d71da8be8b834792ccdc840bdfeb6e954fa5b07fcc43386398880bcaf09e27e",
   "qemu": {
     "pid": 7426,
     "port": 5581,
@@ -73,5 +91,5 @@
     "memory_mib": 6144,
     "power_policy": "powermgr stopped during headless Node.js tests"
   },
-  "completed_at": "2026-10-22T17:06:46.151292+00:00"
+  "completed_at": "2026-10-22T19:00:58.069604+00:00"
 }

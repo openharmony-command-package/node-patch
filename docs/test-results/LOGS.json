@@ -20,20 +20,38 @@
   {
     "report": "smoke-arm.json",
     "log": "logs/qemu-smoke-arm.log.gz",
-    "log_sha256": "685ca4ea8ed109b2e6bf4ce41980c9b846a7be1f69253e9f6e71722fa4b70ced",
-    "gzip_sha256": "6246cfb27d0f2a08db09ae893ad5487b5739aa312638277cc28af33c17a8cbf8"
+    "log_sha256": "d03d3b3c5ac75eae1d5679dcc3cc364fbe1983ce1ab0db380fc193a35e3892b6",
+    "gzip_sha256": "c02046390ff2ac8badda157913f74edf2f279d9e7e71eb4d73254af653974434"
   },
   {
     "report": "smoke-arm64.json",
     "log": "logs/qemu-smoke-arm64.log.gz",
-    "log_sha256": "188841c4bdf5430a91e88967abc4410402eec0a8b8713ff00ebd8b573e14684d",
-    "gzip_sha256": "d1d50f1321a2635f4132240b02f64e25d83d2e39dac19c0486f9b467210e1660"
+    "log_sha256": "8d71da8be8b834792ccdc840bdfeb6e954fa5b07fcc43386398880bcaf09e27e",
+    "gzip_sha256": "b9deb541f136112cdb11a8e03f6cbbb7f9214f3a051ca5ce2114a589050e0d92"
   },
   {
     "report": "smoke-x64.json",
     "log": "logs/qemu-smoke-x64.log.gz",
-    "log_sha256": "2e383032391ecd35777d73597e7dc6e053f4e8712d17ddead507f3ccebe48536",
-    "gzip_sha256": "4e4978315692d1b82c03ed4e8498a2efd631b5da70a0957db86c4acb6c40f7e8"
+    "log_sha256": "70032aa82f6ce80a88345dfe1ab8d8b4e21431260edfc9682a0e6c568c52b65b",
+    "gzip_sha256": "280b48819467452fc078771cfcea72b150137b564eba7faa2c7902a79ede6332"
+  },
+  {
+    "report": "upstream-arm-architecture-r1.json",
+    "log": "logs/upstream-arm-architecture-r1.log.gz",
+    "log_sha256": "f3fcf7a2792015ce5e1549b60de66762a9fb876966f2b020fa15ee4d5816a39d",
+    "gzip_sha256": "44512435279c317ff9c5a0fcab2f78ffece635b8e8a9df3119e22550a3453b0d"
+  },
+  {
+    "report": "upstream-arm-native-r1.json",
+    "log": "logs/upstream-arm-native-r1.log.gz",
+    "log_sha256": "1f747c87b8a77ae5cbfd9d72b5ffcebc40e831288948d87231fbddd0f9c22a23",
+    "gzip_sha256": "16dabd111b7bd5bf9a9439963e295ed5bba9a9db3558364337564e78034304c7"
+  },
+  {
+    "report": "upstream-arm-tty-r1.json",
+    "log": "logs/upstream-arm-tty-r1.log.gz",
+    "log_sha256": "ff909fa027f5c70cb7df9061cb10168a15b4a898323fdf4039a410032e8e0bc7",
+    "gzip_sha256": "7441b7681a490429e8ac8997d3c8b9f5f5503fe588b1291fd561841b0ee681e0"
   },
   {
     "report": "upstream-arm64-early-rechecks.json",

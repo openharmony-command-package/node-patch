@@ -1,0 +1,180 @@
+{
+  "status": "passed",
+  "node": {
+    "repository": "https://github.com/nodejs/node.git",
+    "tag": "v24.22.1",
+    "version": "24.22.1",
+    "lts": "Krypton",
+    "commit": "ce7aaf1cee78b8cf0ce17364260535c418d3ed26",
+    "checked_at": "2026-10-23",
+    "source_archive": {
+      "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1.tar.xz",
+      "sha256": "4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231"
+    },
+    "verified_release_page": "https://nodejs.org/en/download"
+  },
+  "patch_sha256": "b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c",
+  "targets": [
+    {
+      "arch": "arm64",
+      "archive": "node-v24.22.1-openharmony-arm64.tar.gz",
+      "archive_sha256": "c5a923e1f1fc2b6bfade0efe5a181b5b38be3802dd4a75d6ec708deb8c30c6af",
+      "node_sha256": "f0e9d4c49e1fa27a80dd11263076028c3c20a9660c49ffd0436625f35b752b05",
+      "runtime_smoke_checks": 13,
+      "npm": "11.19.1",
+      "npx": "11.19.1",
+      "corepack": {
+        "component": "corepack",
+        "status": "passed",
+        "version": "0.36.0",
+        "commands": [
+          "npm",
+          "npx",
+          "pnpm",
+          "pnpx",
+          "yarn",
+          "yarnpkg"
+        ],
+        "scope": "CLI, enable/disable and executable offline shims"
+      },
+      "native_fixtures_built": 109,
+      "upstream_regression": {
+        "registered": 5555,
+        "passed": 5132,
+        "skipped": 423,
+        "upstream_flaky_failures": []
+      },
+      "regression_scope": "complete default suite",
+      "regression_validation_mode": "complete baseline plus explicit targeted rechecks",
+      "initial_regression_failures": [
+        "not ok 174 parallel/test-c-ares",
+        "not ok 481 parallel/test-crypto-dh-shared",
+        "not ok 482 parallel/test-crypto-domain",
+        "not ok 1324 parallel/test-fs-rmSync-special-char-additional-error",
+        "not ok 3164 parallel/test-repl-context",
+        "not ok 3165 parallel/test-repl-custom-eval-previews",
+        "not ok 3170 parallel/test-repl-empty",
+        "not ok 3173 parallel/test-repl-eval-error-after-close",
+        "not ok 3188 parallel/test-repl-multiline",
+        "not ok 3201 parallel/test-repl-pretty-stack-custom-writer",
+        "not ok 3203 parallel/test-repl-preview-newlines",
+        "not ok 3251 parallel/test-repl-underscore",
+        "not ok 3938 parallel/test-repl-async-iife",
+        "not ok 3947 parallel/test-repl-custom-eval",
+        "not ok 4869 pseudo-tty/test-set-raw-mode-modes",
+        "not ok 4876 pseudo-tty/test-stdout-read"
+      ],
+      "upstream_native": {
+        "registered": 181,
+        "passed": 175,
+        "skipped": 6,
+        "upstream_flaky_failures": []
+      },
+      "upstream_tty": {
+        "registered": 40,
+        "passed": 40,
+        "skipped": 0,
+        "upstream_flaky_failures": []
+      },
+      "qemu_profile": "stock"
+    },
+    {
+      "arch": "arm",
+      "archive": "node-v24.22.1-openharmony-armv7a.tar.gz",
+      "archive_sha256": "157426f74f0bc9c6a7ad3c603a07408d6f459448ac6f48b99d7a291df9ec38e6",
+      "node_sha256": "88c582d83b046c1b08222f1824443967b041f16209ec06aedf577dcc40f7c845",
+      "runtime_smoke_checks": 13,
+      "npm": "11.19.1",
+      "npx": "11.19.1",
+      "corepack": {
+        "component": "corepack",
+        "status": "passed",
+        "version": "0.36.0",
+        "commands": [
+          "npm",
+          "npx",
+          "pnpm",
+          "pnpx",
+          "yarn",
+          "yarnpkg"
+        ],
+        "scope": "CLI, enable/disable and executable offline shims"
+      },
+      "native_fixtures_built": 109,
+      "upstream_regression": {
+        "registered": 94,
+        "passed": 92,
+        "skipped": 2,
+        "upstream_flaky_failures": []
+      },
+      "regression_scope": "pinned architecture regression selection",
+      "regression_validation_mode": "single complete run",
+      "initial_regression_failures": [],
+      "upstream_native": {
+        "registered": 181,
+        "passed": 175,
+        "skipped": 6,
+        "upstream_flaky_failures": []
+      },
+      "upstream_tty": {
+        "registered": 40,
+        "passed": 40,
+        "skipped": 0,
+        "upstream_flaky_failures": []
+      },
+      "qemu_profile": "posix"
+    },
+    {
+      "arch": "x64",
+      "archive": "node-v24.22.1-openharmony-x86_64.tar.gz",
+      "archive_sha256": "c7131c93808bdaa5a2b3e540e5d01f7bba7c664e1c3c742c01afc612b7fcc3d6",
+      "node_sha256": "67cf59cb711eb6b5bdb8bca49ae6feed9e0244ebe66270271416d57910695be4",
+      "runtime_smoke_checks": 13,
+      "npm": "11.19.1",
+      "npx": "11.19.1",
+      "corepack": {
+        "component": "corepack",
+        "status": "passed",
+        "version": "0.36.0",
+        "commands": [
+          "npm",
+          "npx",
+          "pnpm",
+          "pnpx",
+          "yarn",
+          "yarnpkg"
+        ],
+        "scope": "CLI, enable/disable and executable offline shims"
+      },
+      "native_fixtures_built": 109,
+      "upstream_regression": {
+        "registered": 95,
+        "passed": 93,
+        "skipped": 2,
+        "upstream_flaky_failures": []
+      },
+      "regression_scope": "pinned architecture regression selection",
+      "regression_validation_mode": "single complete run",
+      "initial_regression_failures": [],
+      "upstream_native": {
+        "registered": 181,
+        "passed": 175,
+        "skipped": 6,
+        "upstream_flaky_failures": []
+      },
+      "upstream_tty": {
+        "registered": 40,
+        "passed": 40,
+        "skipped": 0,
+        "upstream_flaky_failures": []
+      },
+      "qemu_profile": "posix"
+    }
+  ],
+  "npm_patch_sha256": "ae111a3a1d473cdbdaedef3ba9b40e5da64b15e6a07bfee61b340b88ba1182e7",
+  "arm_abi_patch_sha256": "dddad5a6474a00c8bb2e59a5ee1c6da2bc4b0dbd0c29059c0f19e8e24610840c",
+  "test_patch_sha256": "cb52c0e2c22654d205fb3ed19e809c56338597c779d7411b880f7e34f7eb2b26",
+  "tty_test_patch_sha256": "dc6aa54662959d29b326edd23434edea7b5f05fd1dd9da68a19e95b499a177f6",
+  "verified_at": "2026-10-22T19:48:27.897669+00:00",
+  "scope": "full-system OHOS QEMU; physical devices and application sandboxes not certified"
+}
