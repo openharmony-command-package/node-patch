@@ -9,10 +9,12 @@ deps/openssl/openssl_common.gypi
 deps/openssl/openssl_no_asm.gypi
 deps/uv/include/uv.h
 deps/uv/src/unix/core.c
+deps/uv/src/unix/linux.c
 deps/v8/include/v8-memory-span.h
 deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc
 ohos-configure
 ohos_configure.py
+src/node.cc
 src/node_options.cc
 src/tracing/agent_legacy.cc
 test/abort/test-addon-uv-handle-leak.js

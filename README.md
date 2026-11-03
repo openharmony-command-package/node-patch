@@ -7,6 +7,26 @@ x86_64. The official release tag, source commit, SDK version and QEMU images
 are pinned in [manifest.json](manifest.json). v24.22.1 was the latest LTS on
 2026-10-23, checked against the [official download page](https://nodejs.org/en/download).
 
+## Current source and distributions
+
+The working patch includes the application-sandbox changes described below.
+They have passed source reproduction and an ARM64 candidate build; they have
+not passed OHOS runtime or application-sandbox validation. The three archives
+in `dist/` belong to the previously certified patch, not this newer source.
+
+| Item | Location | Status |
+|---|---|---|
+| Current reusable source and patches | `patch/`, `manifest.json` | Sandbox adaptation; runtime validation pending |
+| Current ARM64 candidate | `.work/dist-matebook/` | Built and statically inspected; runtime unverified |
+| Previous three-architecture distributions | `dist/` | Certified against the 2026-10-23 patch |
+| Source/evidence/archive inventory | [release-status.json](docs/test-results/release-status.json) | Records exact patch and binary identities |
+
+Run `python3 scripts/release-status.py` to refresh the local inventory.
+`--require-current` also requires distribution archives and runtime evidence
+for the current patch; the separate strict release gate remains
+`python3 scripts/verify-release.py`. See [validation](docs/VALIDATION.md) and
+[maintenance](docs/MAINTAINING.md) before preparing an upload.
+
 | Distribution | `process.arch` | OHOS loader |
 |---|---|---|
 | `node-v24.22.1-openharmony-arm64.tar.gz` | `arm64` | `/lib/ld-musl-aarch64.so.1` |
@@ -23,6 +43,20 @@ The ordered patches cover the core port, npm portability, ARM V8 floating-point
 ABI selection and test environment integration. Entry points and newly installed
 package bins use OHOS's `/system/bin/env`. Packaging also normalizes the
 Corepack shims that `corepack enable` later links into PATH.
+
+OHOS application sandboxes can terminate `io_uring_setup` with `SIGSYS` instead
+of returning an error. The port uses libuv's existing sandbox fallback to epoll
+and worker threads. `UV_USE_IO_URING=0` alone does not disable epoll batching in
+this libuv version, so this is selected at compile time for OHOS.
+Before initializing V8, the port probes the anonymous executable-memory
+permission used by its code allocator. If the sandbox rejects it, Node warns
+and enables `--jitless`; otherwise JIT stays enabled. Interpreter mode reduces
+performance and disables WebAssembly, including Node's built-in `fetch` HTTP
+parser. It does not grant JIT permissions or bypass the device's policy.
+Run `node tests/app-sandbox-smoke.js` inside the consuming application's sandbox
+to check startup, asynchronous files, child processes and workers. An emulator
+or a privileged device shell does not establish that the app's syscall policy
+permits the same operations.
 
 ## Install on OHOS
 
@@ -84,7 +118,7 @@ To apply the patch to an existing exact upstream checkout:
 python3 scripts/manage.py --source /path/to/node-v24.22.1 apply
 ```
 
-See [BUILD.md](docs/BUILD.md) for ABI details, packaging and patch maintenance,
+See [BUILD.md](docs/BUILD.md) / [中文构建说明](docs/BUILD.zh-CN.md) for ABI details, packaging and patch maintenance,
 and [VALIDATION.md](docs/VALIDATION.md) for actual runtime coverage and limits.
 The [third-party notices](THIRD-PARTY-NOTICES.md) identify the reference port
 and QEMU tooling. No repository or release is published by these scripts.

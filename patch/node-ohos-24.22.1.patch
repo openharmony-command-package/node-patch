@@ -571,6 +571,18 @@ index 73027cbc52..6106b94dc8 100644
    name_size = strlen(pw.pw_name) + 1;
    homedir_size = strlen(pw.pw_dir) + 1;
    shell_size = strlen(pw.pw_shell) + 1;
+diff --git a/deps/uv/src/unix/linux.c b/deps/uv/src/unix/linux.c
+--- a/deps/uv/src/unix/linux.c
++++ b/deps/uv/src/unix/linux.c
+@@ -453,7 +453,7 @@
+ 
+ 
+ static int uv__use_io_uring(uint32_t flags) {
+-#if defined(__ANDROID_API__)
++#if defined(__ANDROID_API__) || defined(__OHOS__)
+   return 0;  /* Possibly available but blocked by seccomp. */
+ #elif defined(__arm__) && __SIZEOF_POINTER__ == 4
+   /* See https://github.com/libuv/libuv/issues/4158. */
 diff --git a/deps/v8/include/v8-memory-span.h b/deps/v8/include/v8-memory-span.h
 index 5916cdfe06..63759b2537 100644
 --- a/deps/v8/include/v8-memory-span.h
@@ -1262,6 +1274,58 @@ index 0000000000..123eac9c2f
 +
 +if __name__ == '__main__':
 +    main()
+diff --git a/src/node.cc b/src/node.cc
+--- a/src/node.cc
++++ b/src/node.cc
+@@ -103,6 +103,10 @@
+ #include <fcntl.h>  // _O_RDWR
+ #include <sys/types.h>
+ 
++#if defined(__OHOS__)
++#include <sys/mman.h>
++#endif
++
+ #if defined(NODE_HAVE_I18N_SUPPORT)
+ #include <unicode/uvernum.h>
+ #include <unicode/utypes.h>
+@@ -1303,6 +1307,37 @@
+   }
+ 
+   if (!(flags & ProcessInitializationFlags::kNoInitializeV8)) {
++#if defined(__OHOS__)
++    // App sandboxes can reject executable anonymous memory even when the same
++    // binary supports JIT in a device shell. Probe before V8 asserts on failure.
++    const size_t page_size = getpagesize();
++    void* memory = mmap(nullptr, page_size, PROT_NONE,
++                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    if (memory == MAP_FAILED) {
++      result->exit_code_ = ExitCode::kGenericUserError;
++      result->early_return_ = true;
++      result->errors_.emplace_back(std::string("JIT memory probe: ") +
++                                   strerror(errno));
++      return result;
++    }
++    const int permission_error =
++        mprotect(memory, page_size, PROT_READ | PROT_WRITE | PROT_EXEC) == 0
++            ? 0 : errno;
++    if (munmap(memory, page_size) != 0) {
++      result->exit_code_ = ExitCode::kGenericUserError;
++      result->early_return_ = true;
++      result->errors_.emplace_back(std::string("JIT memory probe cleanup: ") +
++                                   strerror(errno));
++      return result;
++    }
++    if (permission_error != 0) {
++      V8::SetFlagsFromString("--jitless");
++      FPrintF(stderr,
++              "Node.js: executable memory is unavailable (errno %d); "
++              "using --jitless (JIT and WebAssembly disabled).\n",
++              permission_error);
++    }
++#endif
+     V8::Initialize();
+ 
+     // Disable absl deadlock detection in V8 as it reports false-positive cases.
 diff --git a/src/node_options.cc b/src/node_options.cc
 index 9ccad939f1..97ff8dc027 100644
 --- a/src/node_options.cc

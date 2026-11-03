@@ -15,7 +15,7 @@
   },
   "patch": {
     "filename": "node-ohos-24.22.1.patch",
-    "sha256": "b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c"
+    "sha256": "e81b6163d5f07da3aa1e0f24a211238b009dd2f1130d2c40c0e507e1f6744742"
   },
   "reference": {
     "repository": "https://github.com/richerfu/node.git",

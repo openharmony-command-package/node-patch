@@ -6,6 +6,24 @@
 ARM64、ARMv7 和 x86_64 三架构发行包。该版本在 2026-10-23 经官方页面确认为
 最新 LTS。源码提交、补丁 SHA256、SDK 和 QEMU 镜像均固定在 [manifest.json](manifest.json)。
 
+## 当前源码与发行状态
+
+当前补丁包含下文的应用沙箱适配，已通过源码重放，并已有 ARM64 候选构建；
+尚无对应的 OHOS 运行和应用沙箱验证记录。`dist/` 中的三架构包属于此前通过验证的
+旧补丁，与当前源码不同。
+
+| 内容 | 位置 | 状态 |
+|---|---|---|
+| 当前适配源码与补丁 | `patch/`、`manifest.json` | 包含沙箱适配，运行验证待完成 |
+| 当前 ARM64 候选包 | `.work/dist-matebook/` | 已构建并完成静态检查，尚未运行验收 |
+| 旧版三架构发行包 | `dist/` | 对应 2026-10-23 已验收补丁 |
+| 源码、证据与归档清单 | [release-status.json](docs/test-results/release-status.json) | 记录实际补丁和二进制身份 |
+
+运行 `python3 scripts/release-status.py` 检查本地产物状态；附加 `--require-current`
+时，要求三架构发行包及运行证据均匹配当前补丁。正式发布仍须通过
+`python3 scripts/verify-release.py`。上传前请阅读[验证说明](docs/VALIDATION.zh-CN.md)
+和[维护说明](docs/MAINTAINING.zh-CN.md)。
+
 | 发行包 | Node 架构 | 系统平台 |
 |---|---|---|
 | `node-v24.22.1-openharmony-arm64.tar.gz` | `arm64` | `openharmony` |
@@ -19,6 +37,17 @@ SQLite、inspector、工作线程、WebAssembly 和 TypeScript 类型擦除等 L
 补丁按顺序覆盖核心移植、npm 适配、ARM V8 浮点 ABI 选择及测试环境适配。
 npm/npx 入口、安装后命令以及 Corepack 后续启用的入口均使用 OHOS 的
 `/system/bin/env`，可直接执行。
+
+OHOS 应用沙箱可能对 `io_uring_setup` 直接发送 `SIGSYS`，而不是返回错误。
+本移植沿用 libuv 已有的沙箱兼容路径，使用 epoll 和线程池。
+当前 libuv 中 `UV_USE_IO_URING=0` 不能禁用 epoll 批处理，因此在编译时为 OHOS
+选择兼容路径。
+初始化 V8 前检测其代码分配器需要的匿名可执行内存权限；沙箱拒绝时输出警告并
+启用 `--jitless`，允许时保留 JIT。解释器模式会降低性能，且无法使用 WebAssembly
+及依赖它的 Node 内置 `fetch` HTTP 解析器。此回退不授予 JIT 权限，也不绕过系统策略。
+请在实际使用 Node 的应用沙箱内运行 `node tests/app-sandbox-smoke.js`，检查启动、
+异步文件读写、子进程和工作线程。模拟器或高权限设备 shell 的测试不能证明应用
+沙箱允许相同的系统调用。
 
 ## 在设备上使用
 
@@ -75,5 +104,5 @@ python3 scripts/manage.py prepare --repository git@github.com:nodejs/node.git
 python3 scripts/manage.py --source /path/to/node-v24.22.1 apply
 ```
 
-构建与 ABI 说明见 [BUILD.md](docs/BUILD.md)，实际验证范围及边界见
-[VALIDATION.md](docs/VALIDATION.md)。脚本不执行远端推送或发布。
+构建与 ABI 说明见[中文构建说明](docs/BUILD.zh-CN.md) / [BUILD.md](docs/BUILD.md)，实际验证范围及边界见
+[中文验证说明](docs/VALIDATION.zh-CN.md) / [VALIDATION.md](docs/VALIDATION.md)。脚本不执行远端推送或发布。

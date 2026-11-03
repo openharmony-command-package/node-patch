@@ -1,5 +1,33 @@
 # OHOS validation
 
+English | [简体中文](VALIDATION.zh-CN.md)
+
+## Current patch status
+
+The current core patch is
+`e81b6163d5f07da3aa1e0f24a211238b009dd2f1130d2c40c0e507e1f6744742`.
+It adds the OHOS io_uring sandbox fallback and executable-memory probe with
+JIT-less fallback. These changes have source reproduction evidence, an ARM64
+candidate build and a host-only smoke-fixture check. No matching full-system
+OHOS or consuming-application sandbox runtime certification is available.
+ARMv7 and x86_64 candidates for this patch have not been built.
+
+The tables and runtime reports below certify only core patch
+`b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c`,
+used by the 2026-10-23 three-architecture archives in `dist/`.
+They do not certify the current sandbox changes. That release's strict gate
+was rechecked against its original repository snapshot during organization;
+this rechecked saved evidence and did not rerun the target suites.
+See [historical audit](test-results/historical-release-audit.json),
+[current inventory](test-results/release-status.json) and
+[host checks](test-results/host-organization-checks.json).
+
+The original source reproduction report is retained in
+[history/2026-10-23](test-results/history/2026-10-23/source-reproduction.json).
+The top-level `source-reproduction.json` now describes the current patch.
+
+## Historical release evidence
+
 The final archive checksums and package smoke reports are stored beside the
 archives and in this patch repository, rather than embedded in their own
 archives. The machine-readable reports under `test-results/` identify the exact Node

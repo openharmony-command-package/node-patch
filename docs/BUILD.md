@@ -1,5 +1,11 @@
 # Reproducible build and patch maintenance
 
+English | [简体中文](BUILD.zh-CN.md) | [Usage](../README.md)
+
+The current core patch includes unverified application-sandbox behavior.
+The existing three-architecture distributions belong to the earlier certified
+patch. Check [validation status](VALIDATION.md) before reusing artifacts.
+
 The upstream baseline is the annotated official tag `v24.22.1`, peeled to
 `ce7aaf1cee78b8cf0ce17364260535c418d3ed26`. The patch is specific to this
 release. `manage.py apply` checks both the source commit and patch SHA256,
@@ -93,3 +99,21 @@ independent exact checkout and verify idempotence.
 Rebuild and rerun runtime validation when compiled code changes; installer/npm
 changes require repackaging and package integration checks. Generated
 configurations and binaries do not belong in the patch repository.
+
+## Inspect release readiness
+
+```sh
+python3 scripts/release-status.py --output docs/test-results/release-status.json
+python3 scripts/release-status.py --require-current
+python3 scripts/verify-release.py
+```
+
+The first command inventories archives and compares saved evidence without
+running the target binaries. The second rejects stale or missing distributions
+and evidence. It does not replace the strict release verifier in the last
+command. Only run that verifier after completing the required current-patch
+full-system tests. Existing reports retain their original patch identity.
+
+Use `--candidate-dist /path/to/candidates` to inventory additional candidate
+directories. See [maintenance](MAINTAINING.md) for the repository layout and
+historical evidence rules.
