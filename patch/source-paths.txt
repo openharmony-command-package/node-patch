@@ -1,6 +1,6 @@
 BUILDING.md
+common_node.gypi
 configure.py
-deps/ada/ada.cpp
 deps/ohos-polyfill/include/ohos_cxx20_compat.h
 deps/ohos-polyfill/include/source_location
 deps/openssl/openssl-cl_no_asm.gypi
@@ -11,13 +11,11 @@ deps/uv/include/uv.h
 deps/uv/src/unix/core.c
 deps/uv/src/unix/linux.c
 deps/v8/include/v8-memory-span.h
-deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc
 ohos-configure
 ohos_configure.py
 src/node.cc
-src/node_options.cc
-src/tracing/agent_legacy.cc
 test/abort/test-addon-uv-handle-leak.js
+test/addons/common.gypi
 test/addons/dlopen-ping-pong/test.js
 test/addons/register-signal-handler/test.js
 test/addons/worker-addon/test.js
@@ -48,9 +46,7 @@ test/parallel/test-tcp-wrap-listen.js
 test/sequential/test-child-process-execsync.js
 test/sequential/test-fs-watch.js
 test/sequential/test-http-server-keep-alive-timeout-slow-client-headers.js
-test/sequential/test-watch-mode-worker.mjs
 test/sequential/test-watch-mode.mjs
-test/sequential/test-without-async-context-frame.mjs
 tools/ohos/Dockerfile
 tools/ohos/README.md
 tools/ohos/armv7-host-compiler

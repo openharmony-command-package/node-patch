@@ -1,8 +1,8 @@
 diff --git a/deps/v8/src/codegen/arm/assembler-arm.cc b/deps/v8/src/codegen/arm/assembler-arm.cc
-index f424613a68..989e70fd97 100644
+index 33289ffa1c..c2385c3891 100644
 --- a/deps/v8/src/codegen/arm/assembler-arm.cc
 +++ b/deps/v8/src/codegen/arm/assembler-arm.cc
-@@ -266,6 +266,26 @@ void CpuFeatures::ProbeImpl(bool cross_compile) {
+@@ -264,6 +264,26 @@ void CpuFeatures::ProbeImpl(bool cross_compile) {
    CpuFeatures::supports_wasm_simd_128_ = CpuFeatures::SupportsWasmSimd128();
  }
  
@@ -29,7 +29,7 @@ index f424613a68..989e70fd97 100644
  void CpuFeatures::PrintTarget() {
    const char* arm_arch = nullptr;
    const char* arm_target_type = "";
-@@ -302,13 +322,7 @@ void CpuFeatures::PrintTarget() {
+@@ -300,13 +320,7 @@ void CpuFeatures::PrintTarget() {
    arm_fpu = " vfp2";
  #endif
  
@@ -44,7 +44,7 @@ index f424613a68..989e70fd97 100644
  
  #if defined __arm__ && (defined __thumb__) || (defined __thumb2__)
    arm_thumb = " thumb";
-@@ -323,13 +337,7 @@ void CpuFeatures::PrintFeatures() {
+@@ -321,13 +335,7 @@ void CpuFeatures::PrintFeatures() {
           CpuFeatures::IsSupported(ARMv8), CpuFeatures::IsSupported(ARMv7),
           CpuFeatures::IsSupported(VFPv3), CpuFeatures::IsSupported(VFP32DREGS),
           CpuFeatures::IsSupported(NEON), CpuFeatures::IsSupported(SUDIV));
@@ -59,7 +59,7 @@ index f424613a68..989e70fd97 100644
    printf(" USE_EABI_HARDFLOAT=%d\n", eabi_hardfloat);
  }
  
-@@ -525,7 +533,8 @@ Assembler::Assembler(const AssemblerOptions& options,
+@@ -523,7 +531,8 @@ Assembler::Assembler(const AssemblerOptions& options,
      : AssemblerBase(options, std::move(buffer)),
        pending_32_bit_constants_(),
        scratch_register_list_(DefaultTmpList()),
@@ -70,10 +70,10 @@ index f424613a68..989e70fd97 100644
    constant_pool_deadline_ = kMaxInt;
    const_pool_blocked_nesting_ = 0;
 diff --git a/deps/v8/src/codegen/arm/assembler-arm.h b/deps/v8/src/codegen/arm/assembler-arm.h
-index 4907854de3..a9d5f4b0d4 100644
+index e3df1f6e16..58ece8733c 100644
 --- a/deps/v8/src/codegen/arm/assembler-arm.h
 +++ b/deps/v8/src/codegen/arm/assembler-arm.h
-@@ -337,6 +337,8 @@ class V8_EXPORT_PRIVATE Assembler : public AssemblerBase {
+@@ -332,6 +332,8 @@ class V8_EXPORT_PRIVATE Assembler : public AssemblerBase {
      GetCode(isolate, desc, kNoSafepointTable, kNoHandlerTable);
    }
  
@@ -82,7 +82,7 @@ index 4907854de3..a9d5f4b0d4 100644
    // Label operations & relative jumps (PPUM Appendix D)
    //
    // Takes a branch opcode (cc) and a label (L) and generates
-@@ -1291,6 +1293,7 @@ class V8_EXPORT_PRIVATE Assembler : public AssemblerBase {
+@@ -1283,6 +1285,7 @@ class V8_EXPORT_PRIVATE Assembler : public AssemblerBase {
    // Scratch registers available for use by the Assembler.
    RegList scratch_register_list_;
    VfpRegList scratch_vfp_register_list_;
@@ -91,10 +91,10 @@ index 4907854de3..a9d5f4b0d4 100644
   private:
    // Avoid overflows for displacements etc.
 diff --git a/deps/v8/src/codegen/arm/macro-assembler-arm.h b/deps/v8/src/codegen/arm/macro-assembler-arm.h
-index 4eac103f33..217f022b73 100644
+index 91d4dd7810..d49e5f17d9 100644
 --- a/deps/v8/src/codegen/arm/macro-assembler-arm.h
 +++ b/deps/v8/src/codegen/arm/macro-assembler-arm.h
-@@ -720,17 +720,6 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
+@@ -702,17 +702,6 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
    void TruncateDoubleToI(Isolate* isolate, Zone* zone, Register result,
                           DwVfpRegister double_input, StubCallMode stub_mode);
  
@@ -113,10 +113,10 @@ index 4eac103f33..217f022b73 100644
    // This is an alternative to embedding the {CodeObject} handle as a reference.
    void ComputeCodeStartAddress(Register dst);
 diff --git a/deps/v8/src/flags/flag-definitions.h b/deps/v8/src/flags/flag-definitions.h
-index 730f190242..a1ad7b3f13 100644
+index feb025c1d2..ed6564a763 100644
 --- a/deps/v8/src/flags/flag-definitions.h
 +++ b/deps/v8/src/flags/flag-definitions.h
-@@ -2424,6 +2424,11 @@ DEFINE_BOOL(enable_popcnt, true,
+@@ -2022,6 +2022,11 @@ DEFINE_BOOL(enable_popcnt, true,
  DEFINE_STRING(arm_arch, ARM_ARCH_DEFAULT,
                "generate instructions for the selected ARM architecture if "
                "available: armv6, armv7, armv7+sudiv or armv8")

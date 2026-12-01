@@ -81,7 +81,7 @@ index 0000000000..7f798f9325
 +}
 +main().catch((error) => { console.error(error); process.exitCode = 1; });
 diff --git a/tools/install.py b/tools/install.py
-index 573d7423c9..d622223512 100755
+index a619fd17b1..0b28174909 100755
 --- a/tools/install.py
 +++ b/tools/install.py
 @@ -109,6 +109,18 @@ def package_files(options, action, name, bins):

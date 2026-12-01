@@ -1,11 +1,11 @@
 {
   "status": "passed",
-  "upstream_commit": "77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5",
-  "patch_sha256": "a18862a3c5524c2ec7fa5ae4b5246d432e759efde837faa9238f79ca3a5ecbc3",
-  "npm_patch_sha256": "ae111a3a1d473cdbdaedef3ba9b40e5da64b15e6a07bfee61b340b88ba1182e7",
-  "arm_abi_patch_sha256": "dddad5a6474a00c8bb2e59a5ee1c6da2bc4b0dbd0c29059c0f19e8e24610840c",
-  "test_patch_sha256": "ed028860e439fe44523c976dea651004737022c78d1c4c62796b0820c346e657",
+  "upstream_commit": "60553651579ec33ca1aef9e1eedab2c3855f1f7e",
+  "patch_sha256": "aa8fb320736bc6830975d9e6509a9b54b1936753f9c409c024392fe24fa43ed2",
+  "npm_patch_sha256": "075a9c549f280e4147bcb70c8fe59134e38f21aa9bdbf836f3f98689ea1ccb4a",
+  "arm_abi_patch_sha256": "071b1f7e04ae71ac53b74446cfc63ccfe492fd9566eadb532ded53fa4fccbf79",
+  "test_patch_sha256": "4e3c8672f09599727e118eeefebebc4df781ac49c6523c0156b9793caa0584bb",
   "tty_test_patch_sha256": "8d229054686fcc724efe011f120921eee10b3c0975f84a997c50da7dd4a6b9a1",
-  "matched_files": 74,
+  "matched_files": 69,
   "idempotent": true
 }

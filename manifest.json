@@ -2,23 +2,23 @@
   "schema_version": 1,
   "node": {
     "repository": "https://github.com/nodejs/node.git",
-    "tag": "v24.23.0",
-    "version": "24.23.0",
-    "lts": "Krypton",
-    "commit": "77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5",
+    "tag": "v22.23.5",
+    "version": "22.23.5",
+    "lts": "Jod",
+    "commit": "60553651579ec33ca1aef9e1eedab2c3855f1f7e",
     "checked_at": "2026-12-01",
-    "npm_version": "11.21.3",
+    "npm_version": "10.9.9",
     "corepack_version": "0.36.0",
     "requires_rust": false,
     "source_archive": {
-      "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0.tar.xz",
-      "sha256": "762120ef4b869f99a4225f6b5c469a6f62e103569b4888ae0f56da82e14b404e"
+      "url": "https://nodejs.org/dist/v22.23.5/node-v22.23.5.tar.xz",
+      "sha256": "6cce7c58bf058700c643944903d60a325e8c9ceede1f5c2c088b435f2ada091a"
     },
     "verified_release_page": "https://nodejs.org/en/download"
   },
   "patch": {
-    "filename": "node-ohos-24.23.0.patch",
-    "sha256": "a18862a3c5524c2ec7fa5ae4b5246d432e759efde837faa9238f79ca3a5ecbc3"
+    "filename": "node-ohos-22.23.5.patch",
+    "sha256": "aa8fb320736bc6830975d9e6509a9b54b1936753f9c409c024392fe24fa43ed2"
   },
   "reference": {
     "repository": "https://github.com/richerfu/node.git",
@@ -79,23 +79,23 @@
     ]
   },
   "npm_patch": {
-    "filename": "node-npm-ohos-24.23.0.patch",
-    "sha256": "ae111a3a1d473cdbdaedef3ba9b40e5da64b15e6a07bfee61b340b88ba1182e7",
+    "filename": "node-npm-ohos-22.23.5.patch",
+    "sha256": "075a9c549f280e4147bcb70c8fe59134e38f21aa9bdbf836f3f98689ea1ccb4a",
     "scope": "OHOS npm/corepack entry points and installed bin shebangs"
   },
   "arm_abi_patch": {
-    "filename": "node-v8-arm-float-abi-24.23.0.patch",
-    "sha256": "dddad5a6474a00c8bb2e59a5ee1c6da2bc4b0dbd0c29059c0f19e8e24610840c",
+    "filename": "node-v8-arm-float-abi-22.23.5.patch",
+    "sha256": "071b1f7e04ae71ac53b74446cfc63ccfe492fd9566eadb532ded53fa4fccbf79",
     "scope": "V8 ARM code generation; backport explicit mfloat_abi selection for hard-float host to softfp OHOS snapshots",
     "reference_commit": "d61256d9b9ec59af37d1d8dd4079dbf4626c00da"
   },
   "test_patch": {
-    "filename": "node-test-ohos-24.23.0.patch",
-    "sha256": "ed028860e439fe44523c976dea651004737022c78d1c4c62796b0820c346e657",
+    "filename": "node-test-ohos-22.23.5.patch",
+    "sha256": "4e3c8672f09599727e118eeefebebc4df781ac49c6523c0156b9793caa0584bb",
     "scope": "OHOS test environment prerequisites and HDC pre-submission reconnect; no production binary changes"
   },
   "tty_test_patch": {
-    "filename": "node-test-tty-ohos-24.23.0.patch",
+    "filename": "node-test-tty-ohos-22.23.5.patch",
     "sha256": "8d229054686fcc724efe011f120921eee10b3c0975f84a997c50da7dd4a6b9a1",
     "scope": "test-only terminal flag helper, initial ONLCR parity and isolation of outer remote PTY echo; no production binary changes"
   }

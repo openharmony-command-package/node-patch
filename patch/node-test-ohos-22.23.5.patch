@@ -21,20 +21,6 @@ index 7576be0589..c9ee1dfa79 100644
 +} else if (!hasHostsFile) {
 +  common.printSkipMessage('OHOS image has no /etc/hosts for loopback reverse lookup');
  }
-diff --git a/test/parallel/test-fs-rmSync-special-char-additional-error.js b/test/parallel/test-fs-rmSync-special-char-additional-error.js
-index 9b4de3c84d..f78791181d 100644
---- a/test/parallel/test-fs-rmSync-special-char-additional-error.js
-+++ b/test/parallel/test-fs-rmSync-special-char-additional-error.js
-@@ -6,6 +6,9 @@ const fs = require('node:fs');
- const path = require('node:path');
- const { execSync } = require('child_process');
- 
-+if (!common.isWindows && process.getuid() === 0)
-+  common.skip('root bypasses directory permission checks');
-+
- tmpdir.refresh(); // Prepare a clean temporary directory
- 
- function countOccurrences(haystack, needle) {
 diff --git a/tools/ohos/node-test-wrapper.py b/tools/ohos/node-test-wrapper.py
 index ee2e693c06..fb8368db4e 100755
 --- a/tools/ohos/node-test-wrapper.py
