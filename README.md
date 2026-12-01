@@ -119,6 +119,8 @@ python3 scripts/manage.py --source /path/to/node-v24.22.1 apply
 ```
 
 See [BUILD.md](docs/BUILD.md) / [中文构建说明](docs/BUILD.zh-CN.md) for ABI details, packaging and patch maintenance,
-and [VALIDATION.md](docs/VALIDATION.md) for actual runtime coverage and limits.
-The [third-party notices](THIRD-PARTY-NOTICES.md) identify the reference port
-and QEMU tooling. No repository or release is published by these scripts.
+[VALIDATION.md](docs/VALIDATION.md) / [中文验证说明](docs/VALIDATION.zh-CN.md) for actual runtime coverage and limits,
+[MAINTAINING.md](docs/MAINTAINING.md) / [维护说明](docs/MAINTAINING.zh-CN.md) and
+[CONTRIBUTING.md](CONTRIBUTING.md) / [贡献指南](CONTRIBUTING.zh-CN.md) for provenance and contribution rules,
+and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for source and QEMU tooling attribution.
+No repository or release is published automatically by these scripts.

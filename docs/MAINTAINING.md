@@ -1,6 +1,6 @@
 # Repository maintenance
 
-English | [简体中文](MAINTAINING.zh-CN.md)
+English | [简体中文](MAINTAINING.zh-CN.md) | [Contributing](../CONTRIBUTING.md)
 
 The repository holds the reusable OHOS port for the pinned Node.js LTS
 baseline. Follow [BUILD.md](BUILD.md) for construction and
@@ -33,6 +33,6 @@ documentation changes require repackaging before upload. A documentation
 repackage does not authorize replacing tested production binaries.
 
 Do not commit build caches, SDKs, QEMU disks, generated archives or device
-signing material. This repository currently has no configured remote;
-local organization does not create or publish a GitHub repository, tag or
-release. Check the desired destination explicitly before a later publication.
+signing material. Scripts in this repository do not push commits, create
+tags, or publish releases automatically; binary distribution archives are
+published separately from the Git repository.

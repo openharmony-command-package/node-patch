@@ -1,6 +1,6 @@
 # 仓库维护
 
-[English](MAINTAINING.md) | 简体中文
+[English](MAINTAINING.md) | 简体中文 | [贡献指南](../CONTRIBUTING.zh-CN.md)
 
 本仓库保存固定 Node.js LTS 的可复用 OHOS 适配。构建流程见
 [构建说明](BUILD.zh-CN.md)，证据范围见[验证说明](VALIDATION.zh-CN.md)。
@@ -26,5 +26,5 @@
 同步维护中英文文档。打包会将 README 及 `docs/`、`patch/`、`scripts/`、`tests/`
 复制到 `ohos-port/`，因此文档变化后需在上传前重包，并保持受测生产二进制内容。
 
-不提交缓存、SDK、QEMU 磁盘、生成归档或设备签名材料。本地仓库当前没有配置远端；
-本次整理不创建 GitHub 仓库或发布 tag/Release。后续发布前应先核对目标仓库。
+不提交缓存、SDK、QEMU 磁盘、生成归档或设备签名材料。本仓库脚本不自动执行
+远端推送、创建 tag 或发布 Release；二进制发行归档独立于 Git 仓库发布。

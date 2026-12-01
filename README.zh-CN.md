@@ -105,4 +105,7 @@ python3 scripts/manage.py --source /path/to/node-v24.22.1 apply
 ```
 
 构建与 ABI 说明见[中文构建说明](docs/BUILD.zh-CN.md) / [BUILD.md](docs/BUILD.md)，实际验证范围及边界见
-[中文验证说明](docs/VALIDATION.zh-CN.md) / [VALIDATION.md](docs/VALIDATION.md)。脚本不执行远端推送或发布。
+[中文验证说明](docs/VALIDATION.zh-CN.md) / [VALIDATION.md](docs/VALIDATION.md)，仓库维护与贡献规范见
+[维护说明](docs/MAINTAINING.zh-CN.md) / [MAINTAINING.md](docs/MAINTAINING.md) 与
+[贡献指南](CONTRIBUTING.zh-CN.md) / [CONTRIBUTING.md](CONTRIBUTING.md)，源码及工具来源声明见
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。脚本不自动执行远端推送或发布。

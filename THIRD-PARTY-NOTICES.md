@@ -6,10 +6,15 @@
 - OHOS build/test adaptation references <https://github.com/richerfu/node>,
   commits `83ce825d6e9cacaaacfd615739e34a7c14c0ca0a` and
   `d61256d9b9ec59af37d1d8dd4079dbf4626c00da`.
-- Repository layout and full-system QEMU helper reference the local
-  `go-patch` repository at `e44df79c6a749ec33204a98b16642b45ead13846`.
-  `scripts/qemu.py` is adapted from its helper. The reference license is
-  retained in [docs/GO-PATCH-LICENSE](docs/GO-PATCH-LICENSE).
+- **Original repository additions**: The build, packaging, inventory, and
+  QEMU verification scripts, bilingual documentation, and patch tooling in this
+  repository are maintained by `richerfu` and the `openharmony-command-package`
+  contributors.
+- Repository layout and full-system QEMU helper reference
+  <https://github.com/openharmony-command-package/go-patch> at commit
+  `e44df79c6a749ec33204a98b16642b45ead13846`. `scripts/qemu.py` is adapted
+  from its helper. The reference license is retained in
+  [docs/GO-PATCH-LICENSE](docs/GO-PATCH-LICENSE).
 - System image archives originate from <https://github.com/harmony-contrib/ohos-qemu>;
   fixed revisions/checksums are in `manifest.json`. Images are external
   validation dependencies and are not included in the Node archives.
