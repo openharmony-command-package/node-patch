@@ -1,7 +1,7 @@
 # Source and tooling attribution
 
-- Node.js v24.23.0 comes from <https://github.com/nodejs/node>, commit
-  `77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5`. The repository [LICENSE](LICENSE)
+- Node.js v25.9.0 comes from <https://github.com/nodejs/node>, commit
+  `9f5a2c929274d4ece400a5890582adc9ab779492`. The repository [LICENSE](LICENSE)
   retains the upstream Node.js and bundled dependency notices.
 - OHOS build/test adaptation references <https://github.com/richerfu/node>,
   commits `83ce825d6e9cacaaacfd615739e34a7c14c0ca0a` and

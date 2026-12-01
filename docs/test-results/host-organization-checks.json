@@ -1,14 +1,14 @@
 {
   "status": "passed",
-  "checked_at": "2026-12-01T18:25:40.311858+00:00",
-  "node_version": "24.23.0",
+  "checked_at": "2026-12-01T23:32:52.368983+00:00",
+  "node_version": "25.9.0",
   "scope": "Host-only fixture, transport and release-inventory controls; no OHOS target or application-sandbox execution",
   "host": {
     "system": "Darwin",
     "machine": "arm64",
     "node": "v24.14.0"
   },
-  "patch_sha256": "a18862a3c5524c2ec7fa5ae4b5246d432e759efde837faa9238f79ca3a5ecbc3",
+  "patch_sha256": "7d6cef96db518175321ead6a8f6d5a7d69b9c55b2fdc8c9bec8d0d8da51af794",
   "script_sha256": "a1c76aa0f50b3d0656168a2fa5efed809953df56a44d11749775236716d56c4c",
   "sandbox_fixture_sha256": "5e0eb0e5a2fefa67628bcc4d4cf10f682687b003dbd6e9ab3691dea091e6ff0f",
   "cases": [
@@ -38,7 +38,7 @@
       "command": [
         "python3",
         "tests/test-hdc-wrapper.py",
-        ".work/v24.23.0/upstream/node"
+        ".work/v25.9.0/upstream/node"
       ],
       "exit_code": 0,
       "expected_exit_code": 0,
@@ -58,14 +58,14 @@
       "output": "Current-patch distributions and full runtime evidence are required.\nneeds-build-and-runtime-validation: tmp/inventory-current-guard.json\n"
     },
     {
-      "name": "strict-release-rejects-historical",
+      "name": "strict-release-rejects-unverified",
       "command": [
         "python3",
         "scripts/verify-release.py"
       ],
       "exit_code": 1,
       "expected_exit_code": 1,
-      "output": "report belongs to another patch: /Volumes/PSSD/node-patch-work/worktrees/release-24/docs/test-results/addons-build-arm64.json\n"
+      "output": "Traceback (most recent call last):\n  File \"/Volumes/PSSD/node-patch-work/worktrees/release-25/scripts/verify-release.py\", line 167, in <module>\n    main()\n    ~~~~^^\n  File \"/Volumes/PSSD/node-patch-work/worktrees/release-25/scripts/verify-release.py\", line 83, in main\n    source = report(f'addons-build-{arch}.json')\n  File \"/Volumes/PSSD/node-patch-work/worktrees/release-25/scripts/verify-release.py\", line 16, in report\n    value = json.loads(path.read_text())\n                       ~~~~~~~~~~~~~~^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/pathlib/_local.py\", line 546, in read_text\n    return PathBase.read_text(self, encoding, errors, newline)\n           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/pathlib/_abc.py\", line 632, in read_text\n    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:\n         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/pathlib/_local.py\", line 537, in open\n    return io.open(self, mode, buffering, encoding, errors, newline)\n           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: '/Volumes/PSSD/node-patch-work/worktrees/release-25/docs/test-results/addons-build-arm64.json'\n"
     },
     {
       "name": "inventory-rejects-corrupt-archive",

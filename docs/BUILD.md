@@ -2,57 +2,56 @@
 
 English | [简体中文](BUILD.zh-CN.md) | [Usage](../README.md)
 
-The current `v24.23.0` core patch includes application-sandbox behavior and
-three-architecture built distributions under `dist/v24.23.0/`, while the
-historical `summary.json` runtime reports belong to the earlier `v24.22.1`
-patch. Check [validation status](VALIDATION.md) before reusing artifacts.
+The current `v25.9.0` core patch targets **Node.js v25.9.0** on `release/25`
+(upstream End-of-Life: 2026-06-01), with application-sandbox compatibility and
+three-architecture built distributions under `dist/v25.9.0/`. Check
+[validation status](VALIDATION.md) before reusing or distributing artifacts.
 
-The upstream baseline is the annotated official tag `v24.23.0`, peeled to
-`77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5`. The patch is specific to this
+The upstream baseline is the annotated official tag `v25.9.0`, peeled to
+`9f5a2c929274d4ece400a5890582adc9ab779492`. The patch is specific to this
 release. `manage.py apply` checks both the source commit and patch SHA256,
 and recognizes an already applied patch.
 The ordered patch set has five separately hashed layers:
 
 | Layer | Scope | Required validation after changes |
 |---|---|---|
-| `node-ohos-24.23.0.patch` | Core build, runtime ABI and initial test port | Rebuild and execute affected targets |
-| `node-npm-ohos-24.23.0.patch` | npm bins, installer and integration test | Repackage and run npm/npx integration |
-| `node-v8-arm-float-abi-24.23.0.patch` | ARM V8 generated-code ABI | Rebuild and execute ARMv7 |
-| `node-test-ohos-24.23.0.patch` | Test environment and HDC transport | Rerun affected tests and transport controls |
-| `node-test-tty-ohos-24.23.0.patch` | Test terminal flags, initial state and outer PTY echo | Rebuild test helpers and run pseudo-TTY tests |
+| `node-ohos-25.9.0.patch` | Core build, runtime ABI and initial test port | Rebuild and execute affected targets |
+| `node-npm-ohos-25.9.0.patch` | npm bins, installer and integration test | Repackage and run npm/npx integration |
+| `node-v8-arm-float-abi-25.9.0.patch` | ARM V8 generated-code ABI | Rebuild and execute ARMv7 |
+| `node-test-ohos-25.9.0.patch` | Test environment and HDC transport | Rerun affected tests and transport controls |
+| `node-test-tty-ohos-25.9.0.patch` | Test terminal flags, initial state and outer PTY echo | Rebuild test helpers and run pseudo-TTY tests |
 
 The canonical prepared tree includes all layers. Independent build trees need
 the ARM V8 layer only for ARMv7. Production binary, npm and test identities are
 recorded separately so a test-only correction does not imply a new executable.
 
 The reference development fork is `richerfu/node` at
-`d61256d9b9ec59af37d1d8dd4079dbf4626c00da`. The LTS patch migrates its build
-and testing changes while retaining LTS source where upstream has already
-fixed timeouts or uses a different implementation. It does not copy the
-development branch's Rust/FFI/Perfetto features into LTS.
+`d61256d9b9ec59af37d1d8dd4079dbf4626c00da`. The `v25.9.0` patch adapts its
+build, ABI, and sandbox fixes while keeping Node 25 defaults (`v8_enable_temporal_support`
+disabled by default, so Rust/Cargo is not required; Corepack is not installed by default).
 
 ## Build layout
 
-- `.work/v24.23.0/upstream/node`: pinned official checkout plus patch.
-- `.work/v24.23.0/builds/ARCH/source`: independent source, configure state and `out/`.
-- `.work/v24.23.0/logs`: command logs.
-- `.work/v24.23.0/products`: expanded distributions.
-- `dist/v24.23.0`: `.tar.gz`, `.sha256` and JSON artifact metadata.
+- `.work/v25.9.0/upstream/node`: pinned official checkout plus patch.
+- `.work/v25.9.0/builds/ARCH/source`: independent source, configure state and `out/`.
+- `.work/v25.9.0/logs`: command logs.
+- `.work/v25.9.0/products`: expanded distributions.
+- `dist/v25.9.0`: `.tar.gz`, `.sha256` and JSON artifact metadata.
 
 The Docker driver uses Clang/LLD 19 with the SDK's sysroot, libc++ headers,
 compiler-rt and CRT objects. Darwin SDK binaries are not executed in Linux.
 The generated toolchain file is under each source tree's `out/ohos-toolchain/`.
-The Node/V8 language level remains C++20. A narrow compatibility header supplies
-SDK libc++ facilities such as `atomic_ref` and `source_location`.
+The Node/V8 language level is C++20 (`-std=gnu++20`). A narrow compatibility header
+supplies SDK libc++ facilities such as `atomic_ref` and `source_location`.
 
 ARMv7 target objects use `-mfloat-abi=softfp -mfpu=vfpv3`; the V8 snapshot
 generator separately receives `--mfloat-abi=softfp`. Linux ARM32 host tools
-retain their hard-float ABI. V8 13.6 in this LTS lacks that flag; the ARM layer
+retain their hard-float ABI. V8 14.1 in Node 25 lacks that flag; the ARM layer
 backports the explicit selection and per-assembler ABI state from the newer
 V8 in the pinned reference checkout. This controls both embedded builtins and
 runtime code generation. The configure helper compiles and executes a
 32-bit host probe before accepting this configuration. OHOS's 64-bit `time_t`
-is matched by the OHOS libuv public time structures, including on ARMv7.
+is matched by the OHOS libuv (1.52.1) public time structures, including on ARMv7.
 
 OpenSSL uses `/system/etc/openssl.cnf` by default and keeps explicit overrides.
 The no-assembly OpenSSL configuration is enabled for all three targets.
@@ -68,12 +67,10 @@ python3 scripts/manage.py build --sdk /absolute/path/to/native --targets armv7a 
 ```
 
 The normal build runs `make` with all upstream default features, then uses
-the upstream `tools/install.py` for the distribution layout, including npm,
-npx, Corepack and headers. Packaging normalizes all shipped Corepack entry
-points, including those linked later by `corepack enable`. It removes debug
-information, includes the runtime
-and licenses, and records hashes in `BUILD-INFO.json`. ARM ELF class, machine,
-soft-float PCS, runpath and required distribution files are inspected.
+the upstream `tools/install.py` for the distribution layout, including npm 11.12.1,
+npx and headers (Corepack is not bundled by upstream Node 25). It removes debug
+information, includes the runtime and licenses, and records hashes in `BUILD-INFO.json`.
+ARM ELF class, machine, soft-float PCS, runpath and required distribution files are inspected.
 
 To package an existing single build tree:
 
@@ -81,11 +78,11 @@ To package an existing single build tree:
 python3 scripts/manage.py package --targets arm64 \
   --build-source /absolute/path/to/built/source --sdk /absolute/path/to/native
 python3 scripts/manage.py verify --arch arm64 \
-  --prefix .work/v24.23.0/products/node-v24.23.0-openharmony-arm64
+  --prefix .work/v25.9.0/products/node-v25.9.0-openharmony-arm64
 ```
 
 Artifact hashes identify unsigned, stripped distribution files. Device
-installation signing changes ELF bytes; runtime reports retain the original
+installation signing changes ELF bytes; runtime reports must retain the original
 package identity and the QEMU image/profile identity.
 
 ## Update the patch
@@ -117,4 +114,4 @@ full-system tests. Existing reports retain their original patch identity.
 
 Use `--candidate-dist /path/to/candidates` to inventory additional candidate
 directories. See [maintenance](MAINTAINING.md) for the repository layout and
-historical evidence rules.
+provenance rules.
