@@ -2,23 +2,24 @@
 
 English | [简体中文](BUILD.zh-CN.md) | [Usage](../README.md)
 
-The current core patch includes unverified application-sandbox behavior.
-The existing three-architecture distributions belong to the earlier certified
+The current `v24.23.0` core patch includes application-sandbox behavior and
+three-architecture built distributions under `dist/v24.23.0/`, while the
+historical `summary.json` runtime reports belong to the earlier `v24.22.1`
 patch. Check [validation status](VALIDATION.md) before reusing artifacts.
 
-The upstream baseline is the annotated official tag `v24.22.1`, peeled to
-`ce7aaf1cee78b8cf0ce17364260535c418d3ed26`. The patch is specific to this
+The upstream baseline is the annotated official tag `v24.23.0`, peeled to
+`77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5`. The patch is specific to this
 release. `manage.py apply` checks both the source commit and patch SHA256,
 and recognizes an already applied patch.
 The ordered patch set has five separately hashed layers:
 
 | Layer | Scope | Required validation after changes |
 |---|---|---|
-| `node-ohos-24.22.1.patch` | Core build, runtime ABI and initial test port | Rebuild and execute affected targets |
-| `node-npm-ohos-24.22.1.patch` | npm bins, installer and integration test | Repackage and run npm/npx integration |
-| `node-v8-arm-float-abi-24.22.1.patch` | ARM V8 generated-code ABI | Rebuild and execute ARMv7 |
-| `node-test-ohos-24.22.1.patch` | Test environment and HDC transport | Rerun affected tests and transport controls |
-| `node-test-tty-ohos-24.22.1.patch` | Test terminal flags, initial state and outer PTY echo | Rebuild test helpers and run pseudo-TTY tests |
+| `node-ohos-24.23.0.patch` | Core build, runtime ABI and initial test port | Rebuild and execute affected targets |
+| `node-npm-ohos-24.23.0.patch` | npm bins, installer and integration test | Repackage and run npm/npx integration |
+| `node-v8-arm-float-abi-24.23.0.patch` | ARM V8 generated-code ABI | Rebuild and execute ARMv7 |
+| `node-test-ohos-24.23.0.patch` | Test environment and HDC transport | Rerun affected tests and transport controls |
+| `node-test-tty-ohos-24.23.0.patch` | Test terminal flags, initial state and outer PTY echo | Rebuild test helpers and run pseudo-TTY tests |
 
 The canonical prepared tree includes all layers. Independent build trees need
 the ARM V8 layer only for ARMv7. Production binary, npm and test identities are
@@ -32,11 +33,11 @@ development branch's Rust/FFI/Perfetto features into LTS.
 
 ## Build layout
 
-- `.work/upstream/node`: pinned official checkout plus patch.
-- `.work/builds/ARCH/source`: independent source, configure state and `out/`.
-- `.work/logs`: command logs.
-- `.work/products`: expanded distributions.
-- `dist`: `.tar.gz`, `.sha256` and JSON artifact metadata.
+- `.work/v24.23.0/upstream/node`: pinned official checkout plus patch.
+- `.work/v24.23.0/builds/ARCH/source`: independent source, configure state and `out/`.
+- `.work/v24.23.0/logs`: command logs.
+- `.work/v24.23.0/products`: expanded distributions.
+- `dist/v24.23.0`: `.tar.gz`, `.sha256` and JSON artifact metadata.
 
 The Docker driver uses Clang/LLD 19 with the SDK's sysroot, libc++ headers,
 compiler-rt and CRT objects. Darwin SDK binaries are not executed in Linux.
@@ -80,7 +81,7 @@ To package an existing single build tree:
 python3 scripts/manage.py package --targets arm64 \
   --build-source /absolute/path/to/built/source --sdk /absolute/path/to/native
 python3 scripts/manage.py verify --arch arm64 \
-  --prefix .work/products/node-v24.22.1-openharmony-arm64
+  --prefix .work/v24.23.0/products/node-v24.23.0-openharmony-arm64
 ```
 
 Artifact hashes identify unsigned, stripped distribution files. Device

@@ -7,9 +7,9 @@ from pathlib import Path
 import manage
 
 p = argparse.ArgumentParser(description=__doc__)
-p.add_argument('--source', type=Path, default=manage.ROOT / '.work/upstream/node')
+p.add_argument('--source', type=Path, default=manage.WORK / 'upstream/node')
 p.add_argument('--reproduction', type=Path,
-               default=manage.ROOT / '.work/reproduce/node')
+               default=manage.WORK / 'reproduce/node')
 a = p.parse_args()
 if not (a.reproduction / '.git').exists():
     a.reproduction.parent.mkdir(parents=True, exist_ok=True)
@@ -19,8 +19,11 @@ manage.apply(a.reproduction)
 # Applying twice also verifies idempotence when an overlay changes core lines.
 manage.apply(a.reproduction)
 paths = set()
-for name in ['source-paths.txt', 'npm-source-paths.txt',
-             'arm-abi-source-paths.txt', 'test-source-paths.txt', 'tty-source-paths.txt']:
+path_lists = ['source-paths.txt', 'npm-source-paths.txt']
+if manage.ARM_ABI_PATCH:
+    path_lists.append('arm-abi-source-paths.txt')
+path_lists += ['test-source-paths.txt', 'tty-source-paths.txt']
+for name in path_lists:
     paths.update((manage.ROOT / 'patch' / name).read_text().splitlines())
 for name in sorted(paths):
     actual = a.source / name
@@ -34,7 +37,7 @@ for name in sorted(paths):
 value = {'status': 'passed', 'upstream_commit': manage.LOCK['node']['commit'],
          'patch_sha256': manage.digest(manage.PATCH),
          'npm_patch_sha256': manage.digest(manage.NPM_PATCH),
-         'arm_abi_patch_sha256': manage.digest(manage.ARM_ABI_PATCH),
+         'arm_abi_patch_sha256': manage.digest(manage.ARM_ABI_PATCH) if manage.ARM_ABI_PATCH else None,
          'test_patch_sha256': manage.digest(manage.TEST_PATCH),
          'tty_test_patch_sha256': manage.digest(manage.TTY_TEST_PATCH),
          'matched_files': len(paths), 'idempotent': True}

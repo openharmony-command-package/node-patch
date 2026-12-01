@@ -15,13 +15,13 @@ for path in sorted(results.glob('*.json')):
         continue
     if path.name.startswith('upstream-'):
         name = path.stem + '.log'
-        source = manage.ROOT / '.work/logs' / name
+        source = manage.WORK / 'logs' / name
     elif path.name.startswith('smoke-'):
         name = 'qemu-' + path.stem + '.log'
-        source = manage.ROOT / '.work/logs' / name
+        source = manage.WORK / 'logs' / name
     elif path.name.startswith('addons-build-'):
         name = 'addons-' + report['arch'] + '.log'
-        source = manage.ROOT / '.work' / name
+        source = manage.WORK / name
     else:
         continue
     if manage.digest(source) != report['log_sha256']:

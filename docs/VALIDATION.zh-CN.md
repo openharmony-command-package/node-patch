@@ -2,30 +2,27 @@
 
 [English](VALIDATION.md) | 简体中文
 
-## 当前沙箱适配
+## 当前 `v24.23.0` 补丁状态（`release/24` 分支）
 
-当前核心补丁 SHA256：
-`e81b6163d5f07da3aa1e0f24a211238b009dd2f1130d2c40c0e507e1f6744742`。
-新增内容为 OHOS 禁用 io_uring 路径，以及 V8 初始化前的可执行内存探测与 jitless 回退。
+当前 `v24.23.0` 核心补丁 SHA256：
+`a18862a3c5524c2ec7fa5ae4b5246d432e759efde837faa9238f79ca3a5ecbc3`。
+本版本将 OHOS 禁用 `io_uring` 路径、V8 初始化前的可执行内存探测与 `--jitless` 回退，以及三架构构建/ABI/npm/测试分层移植到 Node.js `v24.23.0`（`77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5`）。
 
 | 检查 | 当前状态 |
 |---|---|
-| 两个独立官方 LTS 检出的补丁重放 | 74 个文件一致，重复应用通过 |
-| ARM64 候选构建及静态检查 | 已有候选包，位于 `.work/dist-matebook` |
-| ARMv7 / x86_64 当前补丁构建 | 尚无候选包 |
-| 应用沙箱 smoke 测试夹具 | 宿主检查通过；不能替代 OHOS 运行验证 |
-| 当前补丁三架构全系统和应用沙箱运行 | 尚无验收记录 |
+| 两个独立官方 `v24.23.0` 检出的补丁重放 | 74 个文件一致，重复应用通过 |
+| 三架构构建打包与静态校验（`manage.py verify`） | 已完成，归档位于 `dist/v24.23.0/`（`arm64`、`armv7a`、`x86_64`） |
+| 应用沙箱与 HDC 宿主控制检查 | 宿主检查通过；不能替代 OHOS 运行验证 |
+| 当前 `v24.23.0` 三架构全系统和应用沙箱运行 | 尚无验收记录 |
 
 源码记录见 [source-reproduction.json](test-results/source-reproduction.json)，宿主检查见
-[host-organization-checks.json](test-results/host-organization-checks.json)。本次仅整理本地
-仓库和产物身份，没有重新构建三架构程序或重新执行原生运行套件。
+[host-organization-checks.json](test-results/host-organization-checks.json)。
 
-## 历史三架构发行包
+## 历史 `v24.22.1` 发行包记录
 
-`dist/` 三份归档对应 2026-10-23 核心补丁：
-`b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c`。
-本次使用其原仓库提交 `924f929` 重新执行严格发布校验，核对既有运行证据与归档，
-不是重新执行目标程序。结果见[历史复核](test-results/historical-release-audit.json)。
+`docs/test-results/` 中的历史运行报告对应 2026-10-23 的 `v24.22.1` 核心补丁：
+`b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c`，不用于认证当前 `v24.23.0` 归档。
+原仓库提交 `924f929` 的严格复核结果见[历史复核](test-results/historical-release-audit.json)。
 
 | 架构 | 上游选择 | 通过 / 跳过 | 原生测试通过 / 跳过 | PTY |
 |---|---|---|---|---|

@@ -1,7 +1,8 @@
 diff --git a/test/parallel/test-c-ares.js b/test/parallel/test-c-ares.js
+index 7576be0589..c9ee1dfa79 100644
 --- a/test/parallel/test-c-ares.js
 +++ b/test/parallel/test-c-ares.js
-@@ -82,7 +82,10 @@
+@@ -82,7 +82,10 @@ dns.lookup('::1', common.mustSucceed((result, addressType) => {
  // C:\Windows\System32\drivers\etc\hosts
  // so we disable this test on Windows.
  // IBMi reports `ENOTFOUND` when get hostname by address 127.0.0.1
@@ -13,17 +14,32 @@ diff --git a/test/parallel/test-c-ares.js b/test/parallel/test-c-ares.js
    dns.reverse('127.0.0.1', common.mustSucceed((domains) => {
      assert.ok(Array.isArray(domains));
    }));
-@@ -90,4 +93,6 @@
+@@ -90,4 +93,6 @@ if (!common.isWindows && !common.isIBMi) {
    (async function() {
      assert.ok(Array.isArray(await dnsPromises.reverse('127.0.0.1')));
    })().then(common.mustCall());
 +} else if (!hasHostsFile) {
 +  common.printSkipMessage('OHOS image has no /etc/hosts for loopback reverse lookup');
  }
+diff --git a/test/parallel/test-fs-rmSync-special-char-additional-error.js b/test/parallel/test-fs-rmSync-special-char-additional-error.js
+index 9b4de3c84d..f78791181d 100644
+--- a/test/parallel/test-fs-rmSync-special-char-additional-error.js
++++ b/test/parallel/test-fs-rmSync-special-char-additional-error.js
+@@ -6,6 +6,9 @@ const fs = require('node:fs');
+ const path = require('node:path');
+ const { execSync } = require('child_process');
+ 
++if (!common.isWindows && process.getuid() === 0)
++  common.skip('root bypasses directory permission checks');
++
+ tmpdir.refresh(); // Prepare a clean temporary directory
+ 
+ function countOccurrences(haystack, needle) {
 diff --git a/tools/ohos/node-test-wrapper.py b/tools/ohos/node-test-wrapper.py
+index ee2e693c06..fb8368db4e 100755
 --- a/tools/ohos/node-test-wrapper.py
 +++ b/tools/ohos/node-test-wrapper.py
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,7 @@ import struct
  import subprocess
  import sys
  import termios
@@ -31,7 +47,7 @@ diff --git a/tools/ohos/node-test-wrapper.py b/tools/ohos/node-test-wrapper.py
  
  
  SERVER = os.environ.get("OHOS_HDC_SERVER", "127.0.0.1:8710")
-@@ -200,9 +201,17 @@
+@@ -200,9 +201,17 @@ remote = (
      f'cat {stderr_path}; printf %s {shlex.quote(exit_marker)}; printf %s "$rc"; '
      f"rm -f {stdout_path} {stderr_path}"
  )
@@ -52,16 +68,3 @@ diff --git a/tools/ohos/node-test-wrapper.py b/tools/ohos/node-test-wrapper.py
  
  stdout_end = result.stdout.find(stdout_marker.encode())
  exit_start = result.stdout.rfind(exit_marker.encode())
-diff --git a/test/parallel/test-fs-rmSync-special-char-additional-error.js b/test/parallel/test-fs-rmSync-special-char-additional-error.js
---- a/test/parallel/test-fs-rmSync-special-char-additional-error.js
-+++ b/test/parallel/test-fs-rmSync-special-char-additional-error.js
-@@ -5,6 +5,9 @@
- const fs = require('node:fs');
- const path = require('node:path');
- const { execSync } = require('child_process');
-+
-+if (!common.isWindows && process.getuid() === 0)
-+  common.skip('root bypasses directory permission checks');
- 
- tmpdir.refresh(); // Prepare a clean temporary directory
- 

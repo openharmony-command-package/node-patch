@@ -2,21 +2,23 @@
 
 [English](README.md) | 简体中文
 
-以官方 **Node.js v24.22.1 LTS（Krypton）** 为基线，构建 OpenHarmony 的
-ARM64、ARMv7 和 x86_64 三架构发行包。该版本在 2026-10-23 经官方页面确认为
-最新 LTS。源码提交、补丁 SHA256、SDK 和 QEMU 镜像均固定在 [manifest.json](manifest.json)。
+以官方 **Node.js v24.23.0 LTS（Krypton）** 为基线，构建 OpenHarmony 的
+ARM64、ARMv7 和 x86_64 三架构发行包（`release/24` 分支）。该版本在 2026-12-01 经官方页面确认为
+v24.x 最新 LTS。源码提交、补丁 SHA256、SDK 和 QEMU 镜像均固定在 [manifest.json](manifest.json)。
 
 ## 当前源码与发行状态
 
-当前补丁包含下文的应用沙箱适配，已通过源码重放，并已有 ARM64 候选构建；
-尚无对应的 OHOS 运行和应用沙箱验证记录。`dist/` 中的三架构包属于此前通过验证的
-旧补丁，与当前源码不同。
+当前 `v24.23.0` 补丁包含下文的应用沙箱适配，已通过源码重放（`check-source.py`）、
+三架构 Docker 构建（`arm64`、`armv7a`、`x86_64`）与静态 ELF/ABI/npm/Corepack 打包校验
+（`manage.py verify`），归档保存在本地 `dist/v24.23.0/`。当前版本尚未重新执行
+QEMU 全系统运行套件与真实应用沙箱验收；`docs/test-results/` 中的历史 `summary.json`
+与日志仅认证 `2026-10-23` 的 `v24.22.1` 旧补丁。
 
 | 内容 | 位置 | 状态 |
 |---|---|---|
-| 当前适配源码与补丁 | `patch/`、`manifest.json` | 包含沙箱适配，运行验证待完成 |
-| 当前 ARM64 候选包 | `.work/dist-matebook/` | 已构建并完成静态检查，尚未运行验收 |
-| 旧版三架构发行包 | `dist/` | 对应 2026-10-23 已验收补丁 |
+| 当前适配源码与补丁 | `patch/`、`manifest.json` | `v24.23.0` + 沙箱适配，运行验证待完成 |
+| 当前三架构发行归档 | `dist/v24.23.0/` | 已构建并完成静态校验（`arm64`、`armv7a`、`x86_64`），尚未运行验收 |
+| 历史 `v24.22.1` 运行记录 | `docs/test-results/` | 仅对应 `2026-10-23` `v24.22.1` 旧补丁 |
 | 源码、证据与归档清单 | [release-status.json](docs/test-results/release-status.json) | 记录实际补丁和二进制身份 |
 
 运行 `python3 scripts/release-status.py` 检查本地产物状态；附加 `--require-current`
@@ -26,11 +28,11 @@ ARM64、ARMv7 和 x86_64 三架构发行包。该版本在 2026-10-23 经官方�
 
 | 发行包 | Node 架构 | 系统平台 |
 |---|---|---|
-| `node-v24.22.1-openharmony-arm64.tar.gz` | `arm64` | `openharmony` |
-| `node-v24.22.1-openharmony-armv7a.tar.gz` | `arm` | `openharmony` |
-| `node-v24.22.1-openharmony-x86_64.tar.gz` | `x64` | `openharmony` |
+| `node-v24.23.0-openharmony-arm64.tar.gz` | `arm64` | `openharmony` |
+| `node-v24.23.0-openharmony-armv7a.tar.gz` | `arm` | `openharmony` |
+| `node-v24.23.0-openharmony-x86_64.tar.gz` | `x64` | `openharmony` |
 
-每个归档包含 `node`、npm 11.19.1、npx、Corepack 0.36.0、开发头文件、目标 `config.gypi`、
+每个归档包含 `node`、npm 11.21.3、npx、Corepack 0.36.0、开发头文件、目标 `config.gypi`、
 匹配的 SDK C++ 运行库、许可证、构建信息和可复用的补丁/脚本。保留 ICU、OpenSSL、
 SQLite、inspector、工作线程、WebAssembly 和 TypeScript 类型擦除等 LTS 默认功能。
 遵循上游交叉编译默认行为，不嵌入 Node 启动快照和代码缓存；V8 快照保持启用。
@@ -54,8 +56,8 @@ OHOS 应用沙箱可能对 `io_uring_setup` 直接发送 `SIGSYS`，而不是返
 传入匹配设备架构的归档，以下命令在 OHOS 设备上执行：
 
 ```sh
-tar -xzf node-v24.22.1-openharmony-arm64.tar.gz
-cd node-v24.22.1-openharmony-arm64
+tar -xzf node-v24.23.0-openharmony-arm64.tar.gz
+cd node-v24.23.0-openharmony-arm64
 # 设备启用可执行文件签名检查时执行：
 sh sign-installed.sh "$PWD"
 . ./env.sh
@@ -96,12 +98,12 @@ python3 scripts/manage.py prepare --repository git@github.com:nodejs/node.git
 
 `build --targets arm64` 可只构建某个架构，另支持 `armv7a` 和 `x86_64`；
 `--jobs 4` 控制编译并发。三架构源码、配置和输出独立保存。归档与校验文件位于
-`dist/`，展开目录位于 `.work/products/`。二进制、缓存、SDK 和系统镜像不纳入 Git。
+`dist/v24.23.0/`，展开目录位于 `.work/v24.23.0/products/`。二进制、缓存、SDK 和系统镜像不纳入 Git。
 
 已有精确版本的官方源码可执行：
 
 ```sh
-python3 scripts/manage.py --source /path/to/node-v24.22.1 apply
+python3 scripts/manage.py --source /path/to/node-v24.23.0 apply
 ```
 
 构建与 ABI 说明见[中文构建说明](docs/BUILD.zh-CN.md) / [BUILD.md](docs/BUILD.md)，实际验证范围及边界见

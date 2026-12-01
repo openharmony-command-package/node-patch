@@ -13,7 +13,7 @@ def read_run(arch, run):
     filename = f'upstream-{arch}-{run}'
     path = manage.ROOT / 'docs/test-results' / (filename + '.json')
     value = json.loads(path.read_text())
-    log = manage.ROOT / '.work/logs' / (filename + '.log')
+    log = manage.WORK / 'logs' / (filename + '.log')
     if manage.digest(log) != value['log_sha256']:
         raise SystemExit('test log changed: ' + str(log))
     body = log.read_text(errors='replace')

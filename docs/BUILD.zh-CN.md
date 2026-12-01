@@ -2,9 +2,10 @@
 
 [English](BUILD.md) | 简体中文 | [使用说明](../README.zh-CN.md)
 
-基线固定为官方 Node.js `v24.22.1`，提交为
-`ce7aaf1cee78b8cf0ce17364260535c418d3ed26`。当前源码包含待运行验证的沙箱适配；
-现有三架构发行包对应旧补丁，具体身份见[验证说明](VALIDATION.zh-CN.md)。
+基线固定为官方 Node.js `v24.23.0`（`release/24` 分支），提交为
+`77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5`。当前源码及 `dist/v24.23.0/`
+三架构包包含应用沙箱适配；历史 `summary.json` 仍对应 `v24.22.1` 旧补丁，具体身份见
+[验证说明](VALIDATION.zh-CN.md)。
 
 ## 前置依赖
 
@@ -25,18 +26,18 @@ python3 scripts/check-source.py
 对已有精确上游提交应用补丁：
 
 ```sh
-python3 scripts/manage.py --source /path/to/node-v24.22.1 apply
+python3 scripts/manage.py --source /path/to/node-v24.23.0 apply
 ```
 
 五层补丁按顺序应用，各层 SHA256 和用途固定在 `manifest.json`：
 
 | 补丁 | 范围 | 修改后的验证 |
 |---|---|---|
-| `node-ohos-24.22.1.patch` | 核心构建、ABI、运行时与沙箱兼容 | 重建并运行受影响架构 |
-| `node-npm-ohos-24.22.1.patch` | npm 入口及安装命令 | 重包与 npm/npx 集成 |
-| `node-v8-arm-float-abi-24.22.1.patch` | ARM V8 快照及生成代码 ABI | 重建并运行 ARMv7 |
-| `node-test-ohos-24.22.1.patch` | 测试环境及 HDC 传输 | 对应测试及传输控制 |
-| `node-test-tty-ohos-24.22.1.patch` | 终端辅助程序及 PTY 状态 | 重建辅助程序并运行 PTY 测试 |
+| `node-ohos-24.23.0.patch` | 核心构建、ABI、运行时与沙箱兼容 | 重建并运行受影响架构 |
+| `node-npm-ohos-24.23.0.patch` | npm 入口及安装命令 | 重包与 npm/npx 集成 |
+| `node-v8-arm-float-abi-24.23.0.patch` | ARM V8 快照及生成代码 ABI | 重建并运行 ARMv7 |
+| `node-test-ohos-24.23.0.patch` | 测试环境及 HDC 传输 | 对应测试及传输控制 |
+| `node-test-tty-ohos-24.23.0.patch` | 终端辅助程序及 PTY 状态 | 重建辅助程序并运行 PTY 测试 |
 
 规范源码树包含所有补丁；独立构建树仅为 ARMv7 应用 ARM ABI 层。
 `check-source.py` 在独立检出中重放补丁、核对清单内文件并验证重复应用。
@@ -59,7 +60,7 @@ Node/V8 保持 C++20，保留 LTS 默认功能；交叉编译按上游默认省�
 python3 scripts/manage.py package --targets arm64 \
   --build-source /absolute/path/to/built/source --sdk /absolute/path/to/native
 python3 scripts/manage.py verify --arch arm64 \
-  --prefix .work/products/node-v24.22.1-openharmony-arm64
+  --prefix .work/v24.23.0/products/node-v24.23.0-openharmony-arm64
 ```
 
 打包使用上游安装器，携带 npm/npx、Corepack、头文件、目标 `config.gypi`、SDK C++
@@ -70,11 +71,10 @@ python3 scripts/manage.py verify --arch arm64 \
 
 | 目录 | 内容 |
 |---|---|
-| `.work/upstream/node` | 固定上游提交及有序补丁 |
-| `.work/builds/ARCH/source` | 独立源码、配置和编译输出 |
-| `.work/products` | 展开发行目录 |
-| `.work/dist-matebook` | 已有的 ARM64 沙箱候选归档 |
-| `dist` | 发行归档、校验文件和外部构建信息 |
+| `.work/v24.23.0/upstream/node` | 固定上游提交及有序补丁 |
+| `.work/v24.23.0/builds/ARCH/source` | 独立源码、配置和编译输出 |
+| `.work/v24.23.0/products` | 展开发行目录 |
+| `dist/v24.23.0` | 发行归档、校验文件和构建信息 |
 | `artifacts` | 本地产物索引与待上传文件；不纳入 Git |
 
 ```sh

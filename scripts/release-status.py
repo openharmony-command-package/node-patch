@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -14,6 +15,16 @@ import manage
 
 def read_json(path):
     return json.loads(path.read_text())
+
+
+def display_path(path):
+    for root in (Path(os.path.abspath(manage.ROOT)), manage.ROOT.resolve()):
+        for cand in (Path(os.path.abspath(path)), path.resolve()):
+            try:
+                return str(cand.relative_to(root))
+            except ValueError:
+                pass
+    return str(path)
 
 
 def patch_identity(arch):
@@ -30,7 +41,7 @@ def inspect_archive(directory, arch, summary):
     name = f'node-v{manage.LOCK["node"]["version"]}-{manage.TARGETS[arch]["name"]}'
     archive = directory / (name + '.tar.gz')
     metadata = directory / (name + '.json')
-    row = {'arch': arch, 'archive': str(archive), 'present': archive.is_file(),
+    row = {'arch': arch, 'archive': display_path(archive), 'present': archive.is_file(),
            'integrity': 'missing', 'matches_current_patch_set': False,
            'has_matching_runtime_evidence': False}
     if not archive.is_file():
@@ -151,7 +162,7 @@ def inventory(distribution, candidates):
         'current_patch_set': current,
         'archive_integrity': 'passed' if intact else 'failed',
         'current_source_reproduced': reproduced,
-        'source_reproduction_report': str(reproduction_path),
+        'source_reproduction_report': display_path(reproduction_path),
         'saved_runtime_summary': {
             'status': summary.get('status'),
             'patch_sha256': summary.get('patch_sha256'),
@@ -169,15 +180,16 @@ def inventory(distribution, candidates):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--dist', type=Path, default=manage.ROOT / 'dist')
+    parser.add_argument('--dist', type=Path, default=manage.DIST)
     parser.add_argument('--candidate-dist', type=Path, action='append',
                         help='additional candidate distribution directory; repeatable')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--require-current', action='store_true',
                         help='fail if current distribution archives or matching runtime evidence are missing')
     args = parser.parse_args()
-    candidates = args.candidate_dist or [manage.ROOT / '.work/dist-matebook']
-    value = inventory(args.dist.resolve(), [path.resolve() for path in candidates])
+    candidates = args.candidate_dist or []
+    value = inventory(Path(os.path.abspath(args.dist)),
+                      [Path(os.path.abspath(path)) for path in candidates])
     if args.output:
         manage.write_json(args.output, value)
         print(value['status'] + ': ' + str(args.output))

@@ -11,25 +11,25 @@
 
 | 路径 | 内容 |
 |---|---|
-| `manifest.json` | 固定的上游 Node.js v24.22.1 提交、OpenHarmony SDK、QEMU 镜像与有序补丁身份 |
+| `manifest.json` | 固定的上游 Node.js v24.23.0 提交、OpenHarmony SDK、QEMU 镜像与有序补丁身份 |
 | `patch/` | 五层有序 `.patch` 补丁、`.sha256` 校验文件及 `*-source-paths.txt` 源码路径清单 |
 | `scripts/` | 源码准备、Docker 构建、打包、状态盘点、QEMU 自动化与严格发布校验脚本 |
 | `tests/` | 运行时、Corepack、npm、原生扩展、沙箱、架构回归列表与 HDC 宿主控制夹具 |
 | `docs/` | 中英文说明文档（`BUILD`、`VALIDATION`、`MAINTAINING`）及 `test-results/` 测试报告与日志 |
-| `.work/`、`dist/`、`artifacts/` | 本地源码检出、构建树、QEMU 磁盘、归档包与交付索引，由 Git 忽略 |
+| `.work/`、`dist/`、`artifacts/` | 按版本隔离的本地源码检出（`.work/v<VERSION>/`）、构建树、QEMU 磁盘、归档包（`dist/v<VERSION>/`）与交付索引，由 Git 忽略 |
 
 ## 修改补丁
 
-1. 运行 `python3 scripts/manage.py prepare`，将固定的官方 Node.js `v24.22.1`
-   提交（`ce7aaf1cee78b8cf0ce17364260535c418d3ed26`）检出到 `.work/upstream/node`
+1. 运行 `python3 scripts/manage.py prepare`，将固定的官方 Node.js `v24.23.0`
+   提交（`77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5`）检出到 `.work/v24.23.0/upstream/node`
    并按顺序应用五层补丁。
-2. 在 `.work/upstream/node` 中修改源码；新增文件请先执行 `git add -N`，确保导出补丁时包含新文件。
+2. 在 `.work/v24.23.0/upstream/node` 中修改源码；新增文件请先执行 `git add -N`，确保导出补丁时包含新文件。
 3. 保持五层补丁边界清晰，并基于每一层紧邻的前置源码状态分别导出：
-   - `patch/node-ohos-24.22.1.patch`（`patch/source-paths.txt`）
-   - `patch/node-npm-ohos-24.22.1.patch`（`patch/npm-source-paths.txt`）
-   - `patch/node-v8-arm-float-abi-24.22.1.patch`（`patch/arm-abi-source-paths.txt`）
-   - `patch/node-test-ohos-24.22.1.patch`（`patch/test-source-paths.txt`）
-   - `patch/node-test-tty-ohos-24.22.1.patch`（`patch/tty-source-paths.txt`）
+   - `patch/node-ohos-24.23.0.patch`（`patch/source-paths.txt`）
+   - `patch/node-npm-ohos-24.23.0.patch`（`patch/npm-source-paths.txt`）
+   - `patch/node-v8-arm-float-abi-24.23.0.patch`（`patch/arm-abi-source-paths.txt`）
+   - `patch/node-test-ohos-24.23.0.patch`（`patch/test-source-paths.txt`）
+   - `patch/node-test-tty-ohos-24.23.0.patch`（`patch/tty-source-paths.txt`）
 4. 重新生成 `patch/` 下对应的 `.sha256` 校验文件，并同步更新 [manifest.json](manifest.json)
    中的哈希记录。
 5. 运行 `python3 scripts/check-source.py`，在独立官方检出上重放全部有序补丁、验证幂等性，

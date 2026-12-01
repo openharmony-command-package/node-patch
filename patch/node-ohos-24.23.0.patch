@@ -1,5 +1,5 @@
 diff --git a/BUILDING.md b/BUILDING.md
-index 6770bd3711..d07b29d85b 100644
+index b730b9206c..44d9c1f5e1 100644
 --- a/BUILDING.md
 +++ b/BUILDING.md
 @@ -122,7 +122,9 @@ platforms. This is true regardless of entries in the table below.
@@ -36,10 +36,10 @@ index 6770bd3711..d07b29d85b 100644
  
  ### Supported toolchains
 diff --git a/configure.py b/configure.py
-index b826e24e3f..af0ccbfdf9 100755
+index 99baeebe5d..e566f94635 100755
 --- a/configure.py
 +++ b/configure.py
-@@ -1630,6 +1630,8 @@ def configure_node_cctest_sources(o):
+@@ -1631,6 +1631,8 @@ def configure_node_cctest_sources(o):
  def configure_node(o):
    if options.dest_os == 'android':
      o['variables']['OS'] = 'android'
@@ -48,7 +48,7 @@ index b826e24e3f..af0ccbfdf9 100755
    o['variables']['node_enable_experimentals'] = b(options.enable_all_experimentals)
    o['variables']['node_prefix'] = options.prefix
    o['variables']['node_install_npm'] = b(not options.without_npm)
-@@ -1660,6 +1662,10 @@ def configure_node(o):
+@@ -1661,6 +1663,10 @@ def configure_node(o):
    o['variables']['target_arch'] = target_arch
    o['variables']['node_byteorder'] = sys.byteorder
  
@@ -59,7 +59,7 @@ index b826e24e3f..af0ccbfdf9 100755
    # Allow overriding the compiler - needed by embedders.
    if options.use_clang:
      o['variables']['clang'] = 1
-@@ -1848,6 +1854,9 @@ def configure_node(o):
+@@ -1858,6 +1864,9 @@ def configure_node(o):
  
    if options.dest_os == 'android':
      shlib_suffix = 'so'
@@ -124,15 +124,17 @@ index fd558881bf..172aeace99 100644
        }
 diff --git a/deps/ohos-polyfill/include/ohos_cxx20_compat.h b/deps/ohos-polyfill/include/ohos_cxx20_compat.h
 new file mode 100644
-index 0000000000..8ae9b4b0e4
+index 0000000000..40363d4b44
 --- /dev/null
 +++ b/deps/ohos-polyfill/include/ohos_cxx20_compat.h
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,243 @@
 +// OpenHarmony SDK libc++ C++20 compatibility for modern Node/V8.
 +// Force-included for OHOS target translation units only. The explicit target
 +// guards also keep it a no-op if a host tool happens to find this directory.
 +#ifndef DEPS_OHOS_POLYFILL_INCLUDE_OHOS_CXX20_COMPAT_H_
 +#define DEPS_OHOS_POLYFILL_INCLUDE_OHOS_CXX20_COMPAT_H_
++
++#if defined(__cplusplus) && __cplusplus >= 202002L
 +
 +// Pull in libc++ config first so we can un-gate incomplete ranges
 +// (libc++ only).
@@ -366,13 +368,15 @@ index 0000000000..8ae9b4b0e4
 +
 +}  // namespace std::ranges
 +
++#endif  // __cplusplus >= 202002L
++
 +#endif  // DEPS_OHOS_POLYFILL_INCLUDE_OHOS_CXX20_COMPAT_H_
 diff --git a/deps/ohos-polyfill/include/source_location b/deps/ohos-polyfill/include/source_location
 new file mode 100644
-index 0000000000..76362b5a55
+index 0000000000..91cd4d033f
 --- /dev/null
 +++ b/deps/ohos-polyfill/include/source_location
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,64 @@
 +// Minimal C++20 std::source_location polyfill for OpenHarmony SDK libc++
 +// builds that advertise C++20 but ship without <source_location>.
 +// This directory precedes the standard library include path. Forward to a
@@ -380,6 +384,8 @@ index 0000000000..76362b5a55
 +
 +#ifndef OHOS_POLYFILL_SOURCE_LOCATION_
 +#define OHOS_POLYFILL_SOURCE_LOCATION_
++
++#if defined(__cplusplus) && __cplusplus >= 202002L
 +
 +#if defined(__has_include_next)
 +# if __has_include_next(<source_location>)
@@ -431,6 +437,8 @@ index 0000000000..76362b5a55
 +#define __cpp_lib_source_location 201907L
 +
 +#endif  // !OHOS_HAS_NATIVE_SOURCE_LOCATION
++
++#endif  // __cplusplus >= 202002L
 +
 +#endif  // OHOS_POLYFILL_SOURCE_LOCATION_
 diff --git a/deps/openssl/openssl-cl_no_asm.gypi b/deps/openssl/openssl-cl_no_asm.gypi
@@ -572,9 +580,10 @@ index 73027cbc52..6106b94dc8 100644
    homedir_size = strlen(pw.pw_dir) + 1;
    shell_size = strlen(pw.pw_shell) + 1;
 diff --git a/deps/uv/src/unix/linux.c b/deps/uv/src/unix/linux.c
+index 110964884d..2052acd15e 100644
 --- a/deps/uv/src/unix/linux.c
 +++ b/deps/uv/src/unix/linux.c
-@@ -453,7 +453,7 @@
+@@ -453,7 +453,7 @@ int uv__io_uring_register(int fd, unsigned opcode, void* arg, unsigned nargs) {
  
  
  static int uv__use_io_uring(uint32_t flags) {
@@ -1275,6 +1284,7 @@ index 0000000000..123eac9c2f
 +if __name__ == '__main__':
 +    main()
 diff --git a/src/node.cc b/src/node.cc
+index 0fe98bee62..b6afdcb4cf 100644
 --- a/src/node.cc
 +++ b/src/node.cc
 @@ -103,6 +103,10 @@
@@ -1288,7 +1298,7 @@ diff --git a/src/node.cc b/src/node.cc
  #if defined(NODE_HAVE_I18N_SUPPORT)
  #include <unicode/uvernum.h>
  #include <unicode/utypes.h>
-@@ -1303,6 +1307,37 @@
+@@ -1303,6 +1307,37 @@ InitializeOncePerProcessInternal(const std::vector<std::string>& args,
    }
  
    if (!(flags & ProcessInitializationFlags::kNoInitializeV8)) {
@@ -1327,7 +1337,7 @@ diff --git a/src/node.cc b/src/node.cc
  
      // Disable absl deadlock detection in V8 as it reports false-positive cases.
 diff --git a/src/node_options.cc b/src/node_options.cc
-index 9ccad939f1..97ff8dc027 100644
+index e6ac8e0033..4a8109db2c 100644
 --- a/src/node_options.cc
 +++ b/src/node_options.cc
 @@ -60,18 +60,32 @@ void DebugOptions::CheckOptions(std::vector<std::string>* errors,
@@ -2278,19 +2288,10 @@ index 330ecbeddf..5f726a61db 100644
      const dir = createTmpDir();
      const worker = path.join(dir, 'worker.js');
 diff --git a/test/sequential/test-watch-mode.mjs b/test/sequential/test-watch-mode.mjs
-index 54132b7f81..6a02b99054 100644
+index 6b7d9f0219..766ec09cbb 100644
 --- a/test/sequential/test-watch-mode.mjs
 +++ b/test/sequential/test-watch-mode.mjs
-@@ -86,7 +86,7 @@ function runInBackground({ args = [], options = {}, completed = 'Completed runni
-       future.resolve();
-       return { stdout, stderr };
-     },
--    restart(timeout = 1000) {
-+    restart(timeout = common.platformTimeout(1000)) {
-       if (!child) {
-         run();
-       }
-@@ -174,7 +174,10 @@ async function failWriteSucceed({ file, watchedFile }) {
+@@ -175,7 +175,10 @@ async function failWriteSucceed({ file, watchedFile }) {
  
  tmpdir.refresh();
  
@@ -2302,7 +2303,7 @@ index 54132b7f81..6a02b99054 100644
    it('should exit when terminated after the watched process has completed', async () => {
      const file = createTmpFile();
      const child = spawn(execPath, ['--watch', '--no-warnings', file], {
-@@ -195,7 +198,7 @@ describe('watch mode', { concurrency: !process.env.TEST_PARALLEL, timeout: 60_00
+@@ -196,7 +199,7 @@ describe('watch mode', { concurrency: !process.env.TEST_PARALLEL, timeout: 60_00
    it('should watch changes to a file', async () => {
      const file = createTmpFile();
      const { stderr, stdout } = await runWriteSucceed({ file, watchedFile: file, watchFlag: '--watch=true', options: {
@@ -2311,7 +2312,7 @@ index 54132b7f81..6a02b99054 100644
      } });
  
      assert.strictEqual(stderr, '');
-@@ -414,7 +417,9 @@ describe('watch mode', { concurrency: !process.env.TEST_PARALLEL, timeout: 60_00
+@@ -415,7 +418,9 @@ describe('watch mode', { concurrency: !process.env.TEST_PARALLEL, timeout: 60_00
      ]);
    });
  
@@ -2322,18 +2323,18 @@ index 54132b7f81..6a02b99054 100644
      const file = createTmpFile(`
  console.log("running");
  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
-@@ -874,7 +879,7 @@ process.on('message', (message) => {
+@@ -875,7 +880,7 @@ process.on('message', (message) => {
      const configFile = createTmpFile(JSON.stringify({ watch: { 'watch': true } }), '.json');
      const { stderr, stdout } = await runWriteSucceed({
-       file, watchedFile: file, args: [`--experimental-config-file=${configFile}`, file], options: {
+       file, watchedFile: file, args: [`--config-file=${configFile}`, file], options: {
 -        timeout: 10000,
 +        timeout: common.platformTimeout(10_000),
        },
      });
  
-@@ -925,7 +930,7 @@ process.on('message', (message) => {
+@@ -926,7 +931,7 @@ process.on('message', (message) => {
        watchedFile: file,
-       args: ['--experimental-default-config-file', file],
+       args: ['--config-file', file],
        options: {
 -        timeout: 10000,
 +        timeout: common.platformTimeout(10_000),
@@ -3310,10 +3311,10 @@ index 5ce9025050..2aa61217a0 100755
    # doesn't work on platforms like AIX and Linux. I checked Linux's tty
    # driver and it's a no-op, the driver is just oblivious to the flag.
 diff --git a/tools/test.py b/tools/test.py
-index 1495182fcc..67599b85db 100755
+index e2e1a0257d..96cf32d450 100755
 --- a/tools/test.py
 +++ b/tools/test.py
-@@ -1440,6 +1440,9 @@ def BuildOptions():
+@@ -1443,6 +1443,9 @@ def BuildOptions():
    result.add_argument("--no-suppress-dialogs", help="Display Windows dialogs for crashing tests",
          dest="suppress_dialogs", action="store_false")
    result.add_argument("--shell", help="Path to node executable", default=None)
@@ -3323,7 +3324,7 @@ index 1495182fcc..67599b85db 100755
    result.add_argument("--store-unexpected-output",
        help="Store the temporary JS files from tests that fails",
        dest="store_unexpected_output", default=True, action="store_true")
-@@ -1740,7 +1743,7 @@ def Main():
+@@ -1743,7 +1746,7 @@ def Main():
          continue
        env = {
          'mode': mode,

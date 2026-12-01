@@ -1,14 +1,15 @@
 {
   "status": "passed",
-  "checked_at": "2026-11-03T15:13:21.299473+00:00",
+  "checked_at": "2026-12-01T18:25:40.311858+00:00",
+  "node_version": "24.23.0",
   "scope": "Host-only fixture, transport and release-inventory controls; no OHOS target or application-sandbox execution",
   "host": {
     "system": "Darwin",
     "machine": "arm64",
     "node": "v24.14.0"
   },
-  "patch_sha256": "e81b6163d5f07da3aa1e0f24a211238b009dd2f1130d2c40c0e507e1f6744742",
-  "script_sha256": "61cf981775c5637a4f4217b47064cf2cb82c6e2d5a0cbf1af295f775da99c44f",
+  "patch_sha256": "a18862a3c5524c2ec7fa5ae4b5246d432e759efde837faa9238f79ca3a5ecbc3",
+  "script_sha256": "a1c76aa0f50b3d0656168a2fa5efed809953df56a44d11749775236716d56c4c",
   "sandbox_fixture_sha256": "5e0eb0e5a2fefa67628bcc4d4cf10f682687b003dbd6e9ab3691dea091e6ff0f",
   "cases": [
     {
@@ -35,9 +36,9 @@
     {
       "name": "hdc-host-controls",
       "command": [
-        "/opt/homebrew/opt/python@3.13/bin/python3.13",
+        "python3",
         "tests/test-hdc-wrapper.py",
-        "/Users/ranger/Documents/ChatGPT/node-patch/.work/upstream/node"
+        ".work/v24.23.0/upstream/node"
       ],
       "exit_code": 0,
       "expected_exit_code": 0,
@@ -46,41 +47,41 @@
     {
       "name": "inventory-current-guard",
       "command": [
-        "/opt/homebrew/opt/python@3.13/bin/python3.13",
+        "python3",
         "scripts/release-status.py",
         "--require-current",
         "--output",
-        "/Users/ranger/Documents/ChatGPT/node-patch/.work/organization/inventory-current-guard.json"
+        "tmp/inventory-current-guard.json"
       ],
       "exit_code": 1,
       "expected_exit_code": 1,
-      "output": "needs-build-and-runtime-validation: /Users/ranger/Documents/ChatGPT/node-patch/.work/organization/inventory-current-guard.json\nCurrent-patch distributions and full runtime evidence are required.\n"
+      "output": "Current-patch distributions and full runtime evidence are required.\nneeds-build-and-runtime-validation: tmp/inventory-current-guard.json\n"
     },
     {
       "name": "strict-release-rejects-historical",
       "command": [
-        "/opt/homebrew/opt/python@3.13/bin/python3.13",
+        "python3",
         "scripts/verify-release.py"
       ],
       "exit_code": 1,
       "expected_exit_code": 1,
-      "output": "archive contains another patch\n"
+      "output": "report belongs to another patch: /Volumes/PSSD/node-patch-work/worktrees/release-24/docs/test-results/addons-build-arm64.json\n"
     },
     {
       "name": "inventory-rejects-corrupt-archive",
       "command": [
-        "/opt/homebrew/opt/python@3.13/bin/python3.13",
+        "python3",
         "scripts/release-status.py",
         "--dist",
-        "/var/folders/yn/h6y135kj3nlc16406jr5sy500000gn/T/node-port-inventory-eft2kq7l/bad",
+        "tmp/bad",
         "--candidate-dist",
-        "/var/folders/yn/h6y135kj3nlc16406jr5sy500000gn/T/node-port-inventory-eft2kq7l/empty",
+        "tmp/empty",
         "--output",
-        "/Users/ranger/Documents/ChatGPT/node-patch/.work/organization/inventory-corrupt.json"
+        "tmp/inventory-corrupt.json"
       ],
       "exit_code": 1,
       "expected_exit_code": 1,
-      "output": "needs-build-and-runtime-validation: /Users/ranger/Documents/ChatGPT/node-patch/.work/organization/inventory-corrupt.json\n"
+      "output": "needs-build-and-runtime-validation: tmp/inventory-corrupt.json\n"
     }
   ]
 }

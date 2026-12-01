@@ -2,23 +2,27 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Build **Node.js v24.22.1 LTS (Krypton)** for OpenHarmony ARM64, ARMv7 and
-x86_64. The official release tag, source commit, SDK version and QEMU images
-are pinned in [manifest.json](manifest.json). v24.22.1 was the latest LTS on
-2026-10-23, checked against the [official download page](https://nodejs.org/en/download).
+Build **Node.js v24.23.0 LTS (Krypton)** for OpenHarmony ARM64, ARMv7 and
+x86_64 (`release/24` branch). The official release tag, source commit, SDK version and QEMU images
+are pinned in [manifest.json](manifest.json). v24.23.0 was the latest v24.x LTS on
+2026-12-01, checked against the [official download page](https://nodejs.org/en/download).
 
 ## Current source and distributions
 
-The working patch includes the application-sandbox changes described below.
-They have passed source reproduction and an ARM64 candidate build; they have
-not passed OHOS runtime or application-sandbox validation. The three archives
-in `dist/` belong to the previously certified patch, not this newer source.
+The `v24.23.0` patch set includes the application-sandbox changes described below.
+It has passed independent source reproduction (`check-source.py`), three-architecture
+Docker builds (`arm64`, `armv7a`, `x86_64`), and static ELF/ABI/npm/Corepack
+packaging verification (`manage.py verify`), with archives stored locally under
+`dist/v24.23.0/`. Full-system QEMU runtime suites and physical application-sandbox
+execution have not yet been rerun for `v24.23.0`; the historical `summary.json`
+and QEMU logs under `docs/test-results/` certify only the earlier `2026-10-23`
+`v24.22.1` patch.
 
 | Item | Location | Status |
 |---|---|---|
-| Current reusable source and patches | `patch/`, `manifest.json` | Sandbox adaptation; runtime validation pending |
-| Current ARM64 candidate | `.work/dist-matebook/` | Built and statically inspected; runtime unverified |
-| Previous three-architecture distributions | `dist/` | Certified against the 2026-10-23 patch |
+| Current reusable source and patches | `patch/`, `manifest.json` | `v24.23.0` + sandbox adaptation; runtime validation pending |
+| Current three-architecture archives | `dist/v24.23.0/` | Built and statically verified (`arm64`, `armv7a`, `x86_64`); runtime unverified |
+| Historical `v24.22.1` runtime reports | `docs/test-results/` | Certified only against the `2026-10-23` `v24.22.1` patch |
 | Source/evidence/archive inventory | [release-status.json](docs/test-results/release-status.json) | Records exact patch and binary identities |
 
 Run `python3 scripts/release-status.py` to refresh the local inventory.
@@ -29,11 +33,11 @@ for the current patch; the separate strict release gate remains
 
 | Distribution | `process.arch` | OHOS loader |
 |---|---|---|
-| `node-v24.22.1-openharmony-arm64.tar.gz` | `arm64` | `/lib/ld-musl-aarch64.so.1` |
-| `node-v24.22.1-openharmony-armv7a.tar.gz` | `arm` | `/lib/ld-musl-arm.so.1` |
-| `node-v24.22.1-openharmony-x86_64.tar.gz` | `x64` | `/lib/ld-musl-x86_64.so.1` |
+| `node-v24.23.0-openharmony-arm64.tar.gz` | `arm64` | `/lib/ld-musl-aarch64.so.1` |
+| `node-v24.23.0-openharmony-armv7a.tar.gz` | `arm` | `/lib/ld-musl-arm.so.1` |
+| `node-v24.23.0-openharmony-x86_64.tar.gz` | `x64` | `/lib/ld-musl-x86_64.so.1` |
 
-Each archive contains Node, npm 11.19.1, npx, Corepack 0.36.0, development headers, target
+Each archive contains Node, npm 11.21.3, npx, Corepack 0.36.0, development headers, target
 `config.gypi`, the matching SDK C++ runtime, upstream licenses, build identity
 and this reusable port. `process.platform` reports `openharmony`. ICU, OpenSSL,
 SQLite, inspector, workers, WebAssembly and TypeScript stripping keep the LTS
@@ -63,8 +67,8 @@ permits the same operations.
 Transfer and extract the archive matching the device, then run on the device:
 
 ```sh
-tar -xzf node-v24.22.1-openharmony-arm64.tar.gz
-cd node-v24.22.1-openharmony-arm64
+tar -xzf node-v24.23.0-openharmony-arm64.tar.gz
+cd node-v24.23.0-openharmony-arm64
 # Required on devices enforcing executable signatures:
 sh sign-installed.sh "$PWD"
 . ./env.sh
@@ -109,13 +113,13 @@ python3 scripts/manage.py prepare --repository git@github.com:nodejs/node.git
 Choose one target with `build --targets arm64` (also `armv7a`, `x86_64`), and
 control compiler parallelism with `--jobs 4`. Builds have separate source and
 output directories. `--skip-image` reuses the already built container.
-Archives and SHA256 sidecars go to `dist/`; expanded trees go to
-`.work/products/`. Generated files, SDKs and images are excluded from Git.
+Archives and SHA256 sidecars go to `dist/v24.23.0/`; expanded trees go to
+`.work/v24.23.0/products/`. Generated files, SDKs and images are excluded from Git.
 
 To apply the patch to an existing exact upstream checkout:
 
 ```sh
-python3 scripts/manage.py --source /path/to/node-v24.22.1 apply
+python3 scripts/manage.py --source /path/to/node-v24.23.0 apply
 ```
 
 See [BUILD.md](docs/BUILD.md) / [中文构建说明](docs/BUILD.zh-CN.md) for ABI details, packaging and patch maintenance,

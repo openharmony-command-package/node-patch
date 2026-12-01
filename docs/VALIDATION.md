@@ -2,29 +2,29 @@
 
 English | [简体中文](VALIDATION.zh-CN.md)
 
-## Current patch status
+## Current patch status (`v24.23.0` on `release/24`)
 
-The current core patch is
-`e81b6163d5f07da3aa1e0f24a211238b009dd2f1130d2c40c0e507e1f6744742`.
-It adds the OHOS io_uring sandbox fallback and executable-memory probe with
-JIT-less fallback. These changes have source reproduction evidence, an ARM64
-candidate build and a host-only smoke-fixture check. No matching full-system
-OHOS or consuming-application sandbox runtime certification is available.
-ARMv7 and x86_64 candidates for this patch have not been built.
+The current `v24.23.0` core patch is
+`a18862a3c5524c2ec7fa5ae4b5246d432e759efde837faa9238f79ca3a5ecbc3`.
+It carries forward the OHOS `io_uring` sandbox fallback, executable-memory probe
+with `--jitless` fallback, and all three-architecture build/ABI/npm/test layers
+onto Node.js `v24.23.0` (`77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5`).
 
-The tables and runtime reports below certify only core patch
-`b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c`,
-used by the 2026-10-23 three-architecture archives in `dist/`.
-They do not certify the current sandbox changes. That release's strict gate
-was rechecked against its original repository snapshot during organization;
-this rechecked saved evidence and did not rerun the target suites.
-See [historical audit](test-results/historical-release-audit.json),
+- Independent official checkout replay (`python3 scripts/check-source.py`): passed (`74` files, idempotent).
+- Three-architecture Docker builds and packaging (`arm64`, `armv7a`, `x86_64`) into `dist/v24.23.0/` plus `manage.py verify`: passed.
+- Host-only fixture and transport controls (`tests/app-sandbox-smoke.js`, `tests/test-hdc-wrapper.py`, `scripts/release-status.py`): passed.
+- Full-system OHOS QEMU runtime suites and consuming-application sandbox execution have **not** been rerun on `v24.23.0`.
+
+The tables and runtime reports below certify only the historical `2026-10-23`
+`v24.22.1` core patch
+`b8b3dfe2696f467fa458786e086b486e9f35291e48187ce1d5e25a7b85ed983c`.
+They do not certify `v24.23.0`. See [historical audit](test-results/historical-release-audit.json),
 [current inventory](test-results/release-status.json) and
 [host checks](test-results/host-organization-checks.json).
 
-The original source reproduction report is retained in
+The original `v24.22.1` source reproduction report is retained in
 [history/2026-10-23](test-results/history/2026-10-23/source-reproduction.json).
-The top-level `source-reproduction.json` now describes the current patch.
+The top-level `source-reproduction.json` now describes `v24.23.0`.
 
 ## Historical release evidence
 

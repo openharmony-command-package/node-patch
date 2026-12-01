@@ -12,27 +12,27 @@ and historical/provenance maintenance rules are in
 
 | Path | Contents |
 |---|---|
-| `manifest.json` | Pinned upstream Node.js v24.22.1 commit, OpenHarmony SDK, QEMU images, and ordered patch identities |
+| `manifest.json` | Pinned upstream Node.js v24.23.0 commit, OpenHarmony SDK, QEMU images, and ordered patch identities |
 | `patch/` | Five ordered `.patch` layers, `.sha256` sidecars, and `*-source-paths.txt` manifests |
 | `scripts/` | Source preparation, Docker build, packaging, inventory, QEMU automation, and strict verification scripts |
 | `tests/` | Runtime, Corepack, npm, native addon, sandbox, architecture-selection, and HDC host-control fixtures |
 | `docs/` | Bilingual guides (`BUILD`, `VALIDATION`, `MAINTAINING`) and source/QEMU test reports and logs (`test-results/`) |
-| `.work/`, `dist/`, `artifacts/` | Local upstream checkouts, build trees, QEMU disks, archives, and delivery inventories; ignored by Git |
+| `.work/`, `dist/`, `artifacts/` | Version-scoped local upstream checkouts (`.work/v<VERSION>/`), build trees, QEMU disks, archives (`dist/v<VERSION>/`), and delivery inventories; ignored by Git |
 
 ## Modifying the patch
 
 1. Run `python3 scripts/manage.py prepare` to check out the pinned Node.js
-   `v24.22.1` commit (`ce7aaf1cee78b8cf0ce17364260535c418d3ed26`) into
-   `.work/upstream/node` and apply all five ordered patch layers.
-2. Edit files in `.work/upstream/node`, registering any new files with
+   `v24.23.0` commit (`77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5`) into
+   `.work/v24.23.0/upstream/node` and apply all five ordered patch layers.
+2. Edit files in `.work/v24.23.0/upstream/node`, registering any new files with
    `git add -N` so they are included in exported diffs.
 3. Keep the five ordered patch layers cleanly separated and export each layer
    against the source state immediately preceding it:
-   - `patch/node-ohos-24.22.1.patch` (`patch/source-paths.txt`)
-   - `patch/node-npm-ohos-24.22.1.patch` (`patch/npm-source-paths.txt`)
-   - `patch/node-v8-arm-float-abi-24.22.1.patch` (`patch/arm-abi-source-paths.txt`)
-   - `patch/node-test-ohos-24.22.1.patch` (`patch/test-source-paths.txt`)
-   - `patch/node-test-tty-ohos-24.22.1.patch` (`patch/tty-source-paths.txt`)
+   - `patch/node-ohos-24.23.0.patch` (`patch/source-paths.txt`)
+   - `patch/node-npm-ohos-24.23.0.patch` (`patch/npm-source-paths.txt`)
+   - `patch/node-v8-arm-float-abi-24.23.0.patch` (`patch/arm-abi-source-paths.txt`)
+   - `patch/node-test-ohos-24.23.0.patch` (`patch/test-source-paths.txt`)
+   - `patch/node-test-tty-ohos-24.23.0.patch` (`patch/tty-source-paths.txt`)
 4. Regenerate each `.sha256` sidecar under `patch/` and update the matching
    hashes in [manifest.json](manifest.json).
 5. Run `python3 scripts/check-source.py` to replay the ordered patch set on an
