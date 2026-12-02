@@ -12,27 +12,27 @@ and historical/provenance maintenance rules are in
 
 | Path | Contents |
 |---|---|
-| `manifest.json` | Pinned upstream Node.js v24.22.1 commit, OpenHarmony SDK, QEMU images, and ordered patch identities |
-| `patch/` | Five ordered `.patch` layers, `.sha256` sidecars, and `*-source-paths.txt` manifests |
-| `scripts/` | Source preparation, Docker build, packaging, inventory, QEMU automation, and strict verification scripts |
-| `tests/` | Runtime, Corepack, npm, native addon, sandbox, architecture-selection, and HDC host-control fixtures |
-| `docs/` | Bilingual guides (`BUILD`, `VALIDATION`, `MAINTAINING`) and source/QEMU test reports and logs (`test-results/`) |
-| `.work/`, `dist/`, `artifacts/` | Local upstream checkouts, build trees, QEMU disks, archives, and delivery inventories; ignored by Git |
+| `manifest.json` | Pinned upstream Node.js v26.14.0 commit, OpenHarmony SDK, QEMU images, and ordered patch identities |
+| `patch/` | Four ordered `.patch` layers, `.sha256` sidecars, and `*-source-paths.txt` manifests |
+| `scripts/` | Source preparation, Rust/Clang Docker build, packaging, inventory, QEMU automation, and strict verification scripts |
+| `tests/` | Runtime, npm, native addon, sandbox, architecture-selection, and HDC host-control fixtures |
+| `docs/` | Bilingual guides (`BUILD`, `VALIDATION`, `MAINTAINING`) and source/QEMU test reports (`test-results/`) |
+| `.work/`, `dist/`, `artifacts/` | Version-scoped local upstream checkouts (`.work/v<VERSION>/`), build trees, QEMU disks, archives (`dist/v<VERSION>/`), and delivery inventories; ignored by Git |
 
 ## Modifying the patch
 
 1. Run `python3 scripts/manage.py prepare` to check out the pinned Node.js
-   `v24.22.1` commit (`ce7aaf1cee78b8cf0ce17364260535c418d3ed26`) into
-   `.work/upstream/node` and apply all five ordered patch layers.
-2. Edit files in `.work/upstream/node`, registering any new files with
+   `v26.14.0` commit (`193c052e408b17c35a6c867858c16bcdfe89f5da`) into
+   `.work/v26.14.0/upstream/node` and apply all four ordered patch layers.
+2. Edit files in `.work/v26.14.0/upstream/node`, registering any new files with
    `git add -N` so they are included in exported diffs.
-3. Keep the five ordered patch layers cleanly separated and export each layer
+3. Keep the four ordered patch layers cleanly separated and export each layer
    against the source state immediately preceding it:
-   - `patch/node-ohos-24.22.1.patch` (`patch/source-paths.txt`)
-   - `patch/node-npm-ohos-24.22.1.patch` (`patch/npm-source-paths.txt`)
-   - `patch/node-v8-arm-float-abi-24.22.1.patch` (`patch/arm-abi-source-paths.txt`)
-   - `patch/node-test-ohos-24.22.1.patch` (`patch/test-source-paths.txt`)
-   - `patch/node-test-tty-ohos-24.22.1.patch` (`patch/tty-source-paths.txt`)
+   - `patch/node-ohos-26.14.0.patch` (`patch/source-paths.txt`)
+   - `patch/node-npm-ohos-26.14.0.patch` (`patch/npm-source-paths.txt`)
+   - `patch/node-test-ohos-26.14.0.patch` (`patch/test-source-paths.txt`)
+   - `patch/node-test-tty-ohos-26.14.0.patch` (`patch/tty-source-paths.txt`)
+   (V8 14.6 natively provides `--mfloat-abi`, so `arm_abi_patch` is omitted on `v26.x`.)
 4. Regenerate each `.sha256` sidecar under `patch/` and update the matching
    hashes in [manifest.json](manifest.json).
 5. Run `python3 scripts/check-source.py` to replay the ordered patch set on an
@@ -48,7 +48,6 @@ and historical/provenance maintenance rules are in
   [scripts/release-status.py](scripts/release-status.py),
   [scripts/verify-release.py](scripts/verify-release.py), core test fixtures
   ([tests/runtime-smoke.js](tests/runtime-smoke.js),
-  [tests/corepack-smoke.js](tests/corepack-smoke.js),
   [tests/architecture-tests.txt](tests/architecture-tests.txt),
   [tests/app-sandbox-smoke.js](tests/app-sandbox-smoke.js)), or committed
   reports and compressed logs under `docs/test-results/` unless you are
@@ -58,7 +57,7 @@ and historical/provenance maintenance rules are in
   evidence (`--require-current` fails when current-patch distributions or
   runtime evidence are incomplete).
 - `python3 scripts/verify-release.py` is the strict release gate and enforces
-  exact SHA-256 consistency across `manifest.json`, all five patch layers,
+  exact SHA-256 consistency across `manifest.json`, all four patch layers,
   packaged archives, embedded `BUILD-INFO.json` metadata, `ohos-port/`
   scripts, test fixtures, compressed TAP logs, and reports.
 

@@ -24,7 +24,7 @@ GUEST = '/data/local/tmp/node-patch'
 
 def connection(arch):
     a = SimpleNamespace(arch=manage.TARGETS[arch]['qemu_arch'],
-                        work=(ROOT / '.work/qemu').resolve())
+                        work=(manage.WORK / 'qemu').resolve())
     state = qemu.load(a)
     qemu.hdc(a, 'tconn', f'127.0.0.1:{a.port}', target=False)
     return a, state
@@ -33,7 +33,7 @@ def connection(arch):
 def source_for(a):
     if a.build_source:
         return a.build_source.resolve()
-    return ROOT / '.work/builds' / a.arch / 'source'
+    return manage.WORK / 'builds' / a.arch / 'source'
 
 
 def clean_test_environment(environment):
@@ -52,14 +52,14 @@ def provision(a):
     source = source_for(a)
     sdk = manage.sdk_root(a.sdk)
     name = f'node-v{manage.LOCK["node"]["version"]}-{manage.TARGETS[a.arch]["name"]}'
-    prefix = ROOT / '.work/products' / name
-    archive = ROOT / 'dist' / (name + '.tar.gz')
+    prefix = manage.WORK / 'products' / name
+    archive = manage.DIST / (name + '.tar.gz')
     manage.inspect(prefix, a.arch)
     if json.loads((prefix / 'BUILD-INFO.json').read_text()).get('npm_patch_sha256') != manage.digest(manage.NPM_PATCH):
         raise SystemExit('package the current npm portability patch before provisioning')
     if not archive.is_file():
         raise SystemExit('package the target before provisioning')
-    work = ROOT / '.work/qemu-support' / a.arch
+    work = manage.WORK / 'qemu-support' / a.arch
     work.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, OHOS_NATIVE_SDK=str(sdk))
     wrapper = source / 'out/ohos-toolchain/ohos-clang-wrapper.sh'
@@ -136,7 +136,7 @@ def refresh_tty(a):
     c, _ = connection(a.arch)
     source = source_for(a)
     sdk = manage.sdk_root(a.sdk)
-    work = ROOT / '.work/qemu-support' / a.arch
+    work = manage.WORK / 'qemu-support' / a.arch
     output = work / 'stty'
     wrapper = source / 'out/ohos-toolchain/ohos-clang-wrapper.sh'
     subprocess.run([str(wrapper), 'c', a.arch, str(source / 'tools/ohos/stty.c'),
@@ -156,7 +156,7 @@ mv -f {GUEST}/test-bin/stty.next {GUEST}/test-bin/stty
 
 def smoke(a):
     c, state = connection(a.arch)
-    provisioned = ROOT / '.work/qemu-support' / a.arch / 'provision.json'
+    provisioned = manage.WORK / 'qemu-support' / a.arch / 'provision.json'
     info = json.loads(provisioned.read_text())
     if info['package']['patch_sha256'] != manage.digest(manage.PATCH):
         raise SystemExit('guest was provisioned with a different patch')
@@ -175,6 +175,9 @@ def smoke(a):
     corepack_hash = qemu.shell(c, f'sha256sum {GUEST}/port-tests/corepack-smoke.js').split()[0]
     if corepack_hash != info.get('corepack_smoke_sha256'):
         raise SystemExit('guest Corepack script differs from the provisioned support payload')
+    expected_npm = manage.LOCK['node'].get('npm_version', '11.19.1')
+    expected_corepack = manage.LOCK['node'].get('corepack_version')
+    corepack_cmd = f'node {GUEST}/port-tests/corepack-smoke.js' if expected_corepack else 'true'
     script = f'''
 set -e
 export NODE_HOME={shlex.quote(prefix)}
@@ -185,12 +188,15 @@ export PATH={shlex.quote(prefix + '/bin:' + GUEST + '/test-bin:/system/bin:/bin'
 export HOME={GUEST}/home
 export TMPDIR={GUEST}/tmp
 export OHOS_TEST_ADDON={GUEST}/test-bin/ohos-napi-probe.node
+export OHOS_EXPECTED_NODE_VERSION={shlex.quote('v' + manage.VERSION)}
+export OHOS_EXPECTED_NODE_LTS={shlex.quote(manage.LOCK['node'].get('lts') or '')}
+export OHOS_EXPECTED_COREPACK_VERSION={shlex.quote(expected_corepack or '')}
 export npm_config_cache={GUEST}/npm-cache
 mkdir -p "$HOME" "$TMPDIR" "$npm_config_cache"
 cd {GUEST}
 node port-tests/runtime-smoke.js
-test "$(npm --version)" = 11.19.1
-test "$(npx --version)" = 11.19.1
+test "$(npm --version)" = {shlex.quote(expected_npm)}
+test "$(npx --version)" = {shlex.quote(expected_npm)}
 run=$(mktemp -d "$TMPDIR/npm-smoke-XXXXXX")
 cd "$run"
 npm pack {GUEST}/port-tests/npm-fixture --offline --no-audit --no-fund
@@ -199,11 +205,11 @@ cd "$run/project"
 node -e 'require("node:assert/strict").equal(require("ohos-node-runtime-probe"),42)'
 npx --offline ohos-runtime-probe
 npm --prefix {GUEST}/port-tests/npm-fixture test --offline
-node {GUEST}/port-tests/corepack-smoke.js
+{corepack_cmd}
 echo OHOS_NODE_NPM_SMOKE_PASSED
 rm -rf "$run"
 '''
-    log = ROOT / '.work/logs' / f'qemu-smoke-{a.arch}.log'
+    log = manage.WORK / 'logs' / f'qemu-smoke-{a.arch}.log'
     log.parent.mkdir(parents=True, exist_ok=True)
     try:
         output = qemu.shell(c, script, timeout=a.timeout)
@@ -215,16 +221,20 @@ rm -rf "$run"
             raise RuntimeError('missing successful runtime/npm records')
         corepack_records = [json.loads(line) for line in output.splitlines()
                             if line.startswith('{"component":"corepack"')]
-        if len(corepack_records) != 1 or corepack_records[0]['status'] != 'passed':
-            raise RuntimeError('missing successful Corepack record')
-        report = {'status': 'passed', 'runtime': records[0], 'npm': '11.19.1',
-                  'npx': '11.19.1', 'patch_sha256': manage.digest(manage.PATCH),
+        if expected_corepack:
+            if len(corepack_records) != 1 or corepack_records[0]['status'] != 'passed':
+                raise RuntimeError('missing successful Corepack record')
+            corepack_report = corepack_records[0]
+        else:
+            corepack_report = {'component': 'corepack', 'status': 'skipped', 'reason': 'not bundled by default'}
+        report = {'status': 'passed', 'runtime': records[0], 'npm': expected_npm,
+                  'npx': expected_npm, 'patch_sha256': manage.digest(manage.PATCH),
                   'npm_patch_sha256': manage.digest(manage.NPM_PATCH),
                   'arm_abi_patch_sha256': manage.arm_abi_hash(a.arch),
                   'test_patch_sha256': manage.digest(manage.TEST_PATCH),
                   'runtime_smoke_sha256': smoke_hash,
                   'corepack_smoke_sha256': corepack_hash,
-                  'corepack': corepack_records[0],
+                  'corepack': corepack_report,
                   'cxx20_and_libm_abi': 'passed',
                   'upstream_commit': manage.LOCK['node']['commit'],
                   'node_sha256': info['package']['node_sha256'],
@@ -243,9 +253,9 @@ rm -rf "$run"
 def deploy_source(a):
     c, state = connection(a.arch)
     source = source_for(a)
-    canonical = ROOT / '.work/upstream/node'
+    canonical = manage.WORK / 'upstream/node'
     names = subprocess.check_output(['git', 'ls-files', '-z'], cwd=canonical).split(b'\0')
-    archive = ROOT / '.work/qemu-support' / a.arch / 'node-test-source.tar.gz'
+    archive = manage.WORK / 'qemu-support' / a.arch / 'node-test-source.tar.gz'
     with tarfile.open(archive, 'w:gz', compresslevel=1) as f:
         directories = set()
 
@@ -295,7 +305,7 @@ mkdir -p /tmp/node-test
                     [manage.llvm_tool('llvm-readelf'), '-l', p], text=True)
                 if 'ld-musl-' in program_headers:
                     auxiliary.append(p)
-    guest_prefix = json.loads((ROOT / '.work/qemu-support' / a.arch / 'provision.json').read_text())['guest_prefix']
+    guest_prefix = json.loads((manage.WORK / 'qemu-support' / a.arch / 'provision.json').read_text())['guest_prefix']
     for p in auxiliary:
         target = guest_prefix + '/bin/' + p.name
         qemu.hdc(c, 'file', 'send', p, target)
@@ -303,13 +313,13 @@ mkdir -p /tmp/node-test
                       f'-inFile {shlex.quote(target)} -outFile {shlex.quote(target)} -selfSign 1 && '
                       f'ln -sf {shlex.quote(target)} {GUEST}/{p.name} && '
                       f'ln -sf {shlex.quote(target)} {GUEST}/out/Release/{p.name}')
-    manage.write_json(ROOT / '.work/qemu-support' / a.arch / 'test-environment.json', env)
+    manage.write_json(manage.WORK / 'qemu-support' / a.arch / 'test-environment.json', env)
     print('deployed upstream test tree and native fixtures; auxiliary programs:', [p.name for p in auxiliary])
 
 
 def upstream(a):
     source = source_for(a)
-    env = clean_test_environment(json.loads((ROOT / '.work/qemu-support' / a.arch / 'test-environment.json').read_text()))
+    env = clean_test_environment(json.loads((manage.WORK / 'qemu-support' / a.arch / 'test-environment.json').read_text()))
     if not re.fullmatch(r'[A-Za-z0-9_.-]+', a.run_id):
         raise SystemExit('run-id must contain only letters, digits, dots, underscores or hyphens')
     env['NODE_TEST_DIR'] = f'/tmp/node-test/{a.arch}-{a.run_id}'
@@ -318,12 +328,12 @@ def upstream(a):
     c, _ = connection(a.arch)
     qemu.shell(c, 'mkdir -p ' + shlex.quote(env['NODE_TEST_DIR']))
     stty_hash = qemu.shell(c, f'sha256sum {GUEST}/test-bin/stty').split()[0]
-    helper_path = ROOT / '.work/qemu-support' / a.arch / 'tty-helper.json'
+    helper_path = manage.WORK / 'qemu-support' / a.arch / 'tty-helper.json'
     helper = json.loads(helper_path.read_text()) if helper_path.exists() else {}
     helper_verified = (helper.get('signed_sha256') == stty_hash and
                        helper.get('patch_sha256') == manage.digest(manage.TTY_TEST_PATCH) and
                        helper.get('source_sha256') == manage.digest(source / 'tools/ohos/stty.c'))
-    log = ROOT / '.work/logs' / f'upstream-{a.arch}-{a.run_id}.log'
+    log = manage.WORK / 'logs' / f'upstream-{a.arch}-{a.run_id}.log'
     argv = [sys.executable, 'tools/test.py', '--mode=release', '--system=openharmony',
             '--arch=' + a.arch, '--shell=tools/ohos/node-test-wrapper.py',
             '--progress=tap', '-j' + str(a.jobs), '--timeout=' + str(a.timeout)]
@@ -350,7 +360,7 @@ def upstream(a):
     flaky = [line for line in entries if line.startswith('not ok ') and '# TODO' in line]
     expected = int(plan.group(1)) if plan else 0
     passed = result.returncode == 0 and not failures and expected > 0 and len(entries) == expected
-    provisioned = json.loads((ROOT / '.work/qemu-support' / a.arch / 'provision.json').read_text())
+    provisioned = json.loads((manage.WORK / 'qemu-support' / a.arch / 'provision.json').read_text())
     report = {'status': 'passed' if passed else 'failed', 'arch': a.arch,
               'selection': selection or ['upstream-default'], 'run_id': a.run_id,
               'selection_file_sha256': manage.digest(a.selection_file) if a.selection_file else None,

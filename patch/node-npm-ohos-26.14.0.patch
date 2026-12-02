@@ -1,5 +1,5 @@
 diff --git a/deps/npm/node_modules/bin-links/lib/fix-bin.js b/deps/npm/node_modules/bin-links/lib/fix-bin.js
-index 453bd4f3e9..282f88be33 100644
+index 453bd4f3e95b162d24afd9a85871f4bc19095325..282f88be33e797308bcca0862a143fa8158b3555 100644
 --- a/deps/npm/node_modules/bin-links/lib/fix-bin.js
 +++ b/deps/npm/node_modules/bin-links/lib/fix-bin.js
 @@ -1,5 +1,5 @@
@@ -47,7 +47,7 @@ index 453bd4f3e9..282f88be33 100644
    .then(() => isWindowsHashbangFile(file))
 diff --git a/test/parallel/test-ohos-npm-bin-links.js b/test/parallel/test-ohos-npm-bin-links.js
 new file mode 100644
-index 0000000000..7f798f9325
+index 0000000000000000000000000000000000000000..7f798f9325f67e92eade88bf939221873097d652
 --- /dev/null
 +++ b/test/parallel/test-ohos-npm-bin-links.js
 @@ -0,0 +1,29 @@
@@ -81,7 +81,7 @@ index 0000000000..7f798f9325
 +}
 +main().catch((error) => { console.error(error); process.exitCode = 1; });
 diff --git a/tools/install.py b/tools/install.py
-index 573d7423c9..d622223512 100755
+index 573d7423c9dc556d621953973ee47998d78ff134..d6222235127558e8e9e2995a554be34ba1df9228 100755
 --- a/tools/install.py
 +++ b/tools/install.py
 @@ -109,6 +109,18 @@ def package_files(options, action, name, bins):

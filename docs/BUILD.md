@@ -2,56 +2,59 @@
 
 English | [简体中文](BUILD.zh-CN.md) | [Usage](../README.md)
 
-The current core patch includes unverified application-sandbox behavior.
-The existing three-architecture distributions belong to the earlier certified
-patch. Check [validation status](VALIDATION.md) before reusing artifacts.
+The current `v26.14.0` core patch targets **Node.js v26.14.0 (Lithium LTS)** on
+`main`, with application-sandbox compatibility, Rust-backed bundled Temporal
+support, and three-architecture built distributions under `dist/v26.14.0/`.
+Check [validation status](VALIDATION.md) before reusing or distributing artifacts.
 
-The upstream baseline is the annotated official tag `v24.22.1`, peeled to
-`ce7aaf1cee78b8cf0ce17364260535c418d3ed26`. The patch is specific to this
+The upstream baseline is the annotated official tag `v26.14.0`, peeled to
+`193c052e408b17c35a6c867858c16bcdfe89f5da`. The patch is specific to this
 release. `manage.py apply` checks both the source commit and patch SHA256,
 and recognizes an already applied patch.
-The ordered patch set has five separately hashed layers:
+The ordered patch set has four separately hashed layers:
 
 | Layer | Scope | Required validation after changes |
 |---|---|---|
-| `node-ohos-24.22.1.patch` | Core build, runtime ABI and initial test port | Rebuild and execute affected targets |
-| `node-npm-ohos-24.22.1.patch` | npm bins, installer and integration test | Repackage and run npm/npx integration |
-| `node-v8-arm-float-abi-24.22.1.patch` | ARM V8 generated-code ABI | Rebuild and execute ARMv7 |
-| `node-test-ohos-24.22.1.patch` | Test environment and HDC transport | Rerun affected tests and transport controls |
-| `node-test-tty-ohos-24.22.1.patch` | Test terminal flags, initial state and outer PTY echo | Rebuild test helpers and run pseudo-TTY tests |
+| `node-ohos-26.14.0.patch` | Core build, Rust/Temporal cross-targets, runtime ABI and initial test port | Rebuild and execute affected targets |
+| `node-npm-ohos-26.14.0.patch` | npm bins, installer and integration test | Repackage and run npm/npx integration |
+| `node-test-ohos-26.14.0.patch` | Test environment and HDC transport | Rerun affected tests and transport controls |
+| `node-test-tty-ohos-26.14.0.patch` | Test terminal flags, initial state and outer PTY echo | Rebuild test helpers and run pseudo-TTY tests |
 
-The canonical prepared tree includes all layers. Independent build trees need
-the ARM V8 layer only for ARMv7. Production binary, npm and test identities are
-recorded separately so a test-only correction does not imply a new executable.
+Production binary, npm and test identities are recorded separately so a test-only
+correction does not imply a new executable. V8 14.6 natively implements
+`--mfloat-abi=softfp`, so no separate `arm_abi_patch` is needed on `v26.x`.
 
 The reference development fork is `richerfu/node` at
-`d61256d9b9ec59af37d1d8dd4079dbf4626c00da`. The LTS patch migrates its build
-and testing changes while retaining LTS source where upstream has already
-fixed timeouts or uses a different implementation. It does not copy the
-development branch's Rust/FFI/Perfetto features into LTS.
+`d61256d9b9ec59af37d1d8dd4079dbf4626c00da`. The `v26.14.0` patch adapts its
+build, sandbox, OHOS Rust triple mapping, and test helpers onto Node.js 26.
 
 ## Build layout
 
-- `.work/upstream/node`: pinned official checkout plus patch.
-- `.work/builds/ARCH/source`: independent source, configure state and `out/`.
-- `.work/logs`: command logs.
-- `.work/products`: expanded distributions.
-- `dist`: `.tar.gz`, `.sha256` and JSON artifact metadata.
+- `.work/v26.14.0/upstream/node`: pinned official checkout plus patch.
+- `.work/v26.14.0/builds/ARCH/source`: independent source, configure state and `out/`.
+- `.work/v26.14.0/logs`: command logs.
+- `.work/v26.14.0/products`: expanded distributions.
+- `dist/v26.14.0`: `.tar.gz`, `.sha256` and JSON artifact metadata.
 
-The Docker driver uses Clang/LLD 19 with the SDK's sysroot, libc++ headers,
-compiler-rt and CRT objects. Darwin SDK binaries are not executed in Linux.
+The Docker driver (`scripts/Dockerfile`, `node-ohos-rust:1.90.0`) uses Clang/LLD
+19 with the SDK's sysroot, libc++ headers, compiler-rt and CRT objects, plus
+Rust 1.90.0 with vendored offline crates (`deps/crates`) for Temporal
+(`v8_enable_temporal_support=1`). `rustup` installs `aarch64-unknown-linux-ohos`,
+`armv7-unknown-linux-ohos`, `x86_64-unknown-linux-ohos`, and
+`armv7-unknown-linux-gnueabihf`. For ARMv7, `configure.py` maps host/target
+Rust triples cleanly and `manage.py build` passes
+`CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc`.
+Darwin SDK binaries are not executed in Linux.
 The generated toolchain file is under each source tree's `out/ohos-toolchain/`.
-The Node/V8 language level remains C++20. A narrow compatibility header supplies
-SDK libc++ facilities such as `atomic_ref` and `source_location`.
+The Node/V8 language level is C++20 (`-std=gnu++20`). A narrow compatibility header
+supplies SDK libc++ facilities such as `atomic_ref` and `source_location`.
 
 ARMv7 target objects use `-mfloat-abi=softfp -mfpu=vfpv3`; the V8 snapshot
-generator separately receives `--mfloat-abi=softfp`. Linux ARM32 host tools
-retain their hard-float ABI. V8 13.6 in this LTS lacks that flag; the ARM layer
-backports the explicit selection and per-assembler ABI state from the newer
-V8 in the pinned reference checkout. This controls both embedded builtins and
-runtime code generation. The configure helper compiles and executes a
-32-bit host probe before accepting this configuration. OHOS's 64-bit `time_t`
-is matched by the OHOS libuv public time structures, including on ARMv7.
+generator separately receives `--mfloat-abi=softfp` via V8 14.6's native
+flag. Linux ARM32 host tools retain their hard-float ABI. The configure helper
+compiles and executes a 32-bit host probe before accepting this configuration.
+OHOS's 64-bit `time_t` is matched by the OHOS libuv (1.52.1) public time
+structures, including on ARMv7.
 
 OpenSSL uses `/system/etc/openssl.cnf` by default and keeps explicit overrides.
 The no-assembly OpenSSL configuration is enabled for all three targets.
@@ -67,12 +70,10 @@ python3 scripts/manage.py build --sdk /absolute/path/to/native --targets armv7a 
 ```
 
 The normal build runs `make` with all upstream default features, then uses
-the upstream `tools/install.py` for the distribution layout, including npm,
-npx, Corepack and headers. Packaging normalizes all shipped Corepack entry
-points, including those linked later by `corepack enable`. It removes debug
-information, includes the runtime
-and licenses, and records hashes in `BUILD-INFO.json`. ARM ELF class, machine,
-soft-float PCS, runpath and required distribution files are inspected.
+the upstream `tools/install.py` for the distribution layout, including npm 11.21.3,
+npx and headers (Corepack is not bundled by upstream Node 26). It removes debug
+information, includes the runtime and licenses, and records hashes in `BUILD-INFO.json`.
+ARM ELF class, machine, soft-float PCS, runpath and required distribution files are inspected.
 
 To package an existing single build tree:
 
@@ -80,11 +81,11 @@ To package an existing single build tree:
 python3 scripts/manage.py package --targets arm64 \
   --build-source /absolute/path/to/built/source --sdk /absolute/path/to/native
 python3 scripts/manage.py verify --arch arm64 \
-  --prefix .work/products/node-v24.22.1-openharmony-arm64
+  --prefix .work/v26.14.0/products/node-v26.14.0-openharmony-arm64
 ```
 
 Artifact hashes identify unsigned, stripped distribution files. Device
-installation signing changes ELF bytes; runtime reports retain the original
+installation signing changes ELF bytes; runtime reports must retain the original
 package identity and the QEMU image/profile identity.
 
 ## Update the patch
@@ -116,4 +117,4 @@ full-system tests. Existing reports retain their original patch identity.
 
 Use `--candidate-dist /path/to/candidates` to inventory additional candidate
 directories. See [maintenance](MAINTAINING.md) for the repository layout and
-historical evidence rules.
+provenance rules.

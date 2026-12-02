@@ -2,20 +2,23 @@
   "schema_version": 1,
   "node": {
     "repository": "https://github.com/nodejs/node.git",
-    "tag": "v24.22.1",
-    "version": "24.22.1",
-    "lts": "Krypton",
-    "commit": "ce7aaf1cee78b8cf0ce17364260535c418d3ed26",
-    "checked_at": "2026-10-23",
+    "tag": "v26.14.0",
+    "version": "26.14.0",
+    "lts": "Lithium",
+    "commit": "193c052e408b17c35a6c867858c16bcdfe89f5da",
+    "checked_at": "2026-12-01",
+    "npm_version": "11.21.3",
+    "corepack_version": null,
+    "requires_rust": true,
     "source_archive": {
-      "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1.tar.xz",
-      "sha256": "4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231"
+      "url": "https://nodejs.org/dist/v26.14.0/node-v26.14.0.tar.xz",
+      "sha256": "41986f2c0cca26730f1861865b4f2ef51b15abc16865f564ca20f87010aad622"
     },
     "verified_release_page": "https://nodejs.org/en/download"
   },
   "patch": {
-    "filename": "node-ohos-24.22.1.patch",
-    "sha256": "e81b6163d5f07da3aa1e0f24a211238b009dd2f1130d2c40c0e507e1f6744742"
+    "filename": "node-ohos-26.14.0.patch",
+    "sha256": "abe5593536280fd08e8449879f6a48b621c82691d3c193ddb9587424de9f79bd"
   },
   "reference": {
     "repository": "https://github.com/richerfu/node.git",
@@ -76,24 +79,19 @@
     ]
   },
   "npm_patch": {
-    "filename": "node-npm-ohos-24.22.1.patch",
-    "sha256": "ae111a3a1d473cdbdaedef3ba9b40e5da64b15e6a07bfee61b340b88ba1182e7",
-    "scope": "OHOS npm/corepack entry points and installed bin shebangs"
+    "filename": "node-npm-ohos-26.14.0.patch",
+    "sha256": "de3a081b4a481190d14f8ef47ee592521ae7ceecd4e01f5e421a8abebc828ec6",
+    "scope": "OHOS npm entry points and installed bin shebangs"
   },
-  "arm_abi_patch": {
-    "filename": "node-v8-arm-float-abi-24.22.1.patch",
-    "sha256": "dddad5a6474a00c8bb2e59a5ee1c6da2bc4b0dbd0c29059c0f19e8e24610840c",
-    "scope": "V8 ARM code generation; backport explicit mfloat_abi selection for hard-float host to softfp OHOS snapshots",
-    "reference_commit": "d61256d9b9ec59af37d1d8dd4079dbf4626c00da"
-  },
+  "arm_abi_patch": null,
   "test_patch": {
-    "filename": "node-test-ohos-24.22.1.patch",
-    "sha256": "cb52c0e2c22654d205fb3ed19e809c56338597c779d7411b880f7e34f7eb2b26",
+    "filename": "node-test-ohos-26.14.0.patch",
+    "sha256": "9a5ce51c7c35b13756f1354daf6444cc620a3227e1bab7f66b32463fd4005757",
     "scope": "OHOS test environment prerequisites and HDC pre-submission reconnect; no production binary changes"
   },
   "tty_test_patch": {
-    "filename": "node-test-tty-ohos-24.22.1.patch",
-    "sha256": "dc6aa54662959d29b326edd23434edea7b5f05fd1dd9da68a19e95b499a177f6",
+    "filename": "node-test-tty-ohos-26.14.0.patch",
+    "sha256": "af61ed32280e1cd3d0c6e20a2a26afa782279458878fe36cb6bcc549386a6f4a",
     "scope": "test-only terminal flag helper, initial ONLCR parity and isolation of outer remote PTY echo; no production binary changes"
   }
 }

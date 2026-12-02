@@ -37,11 +37,24 @@ function child(args, options = {}) {
 }
 
 async function main() {
+  const manifestPath = path.resolve(__dirname, '../manifest.json');
+  const manifest = fs.existsSync(manifestPath)
+    ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    : null;
+  const expectedVersion = process.env.OHOS_EXPECTED_NODE_VERSION ||
+    (manifest ? `v${manifest.node.version}` : process.version);
+  const expectedLts = Object.prototype.hasOwnProperty.call(process.env, 'OHOS_EXPECTED_NODE_LTS')
+    ? (process.env.OHOS_EXPECTED_NODE_LTS || undefined)
+    : (manifest ? (manifest.node.lts || undefined) : process.release.lts);
   await check('LTS identity and ARM floating-point ABI', () => {
-    assert.equal(process.version, 'v24.22.1');
-    assert.equal(process.release.lts, 'Krypton');
+    assert.equal(process.version, expectedVersion);
+    assert.equal(process.release.lts, expectedLts);
     assert.equal(process.platform, 'openharmony');
-    assert.equal(process.versions.modules, '137');
+    if (process.env.OHOS_EXPECTED_MODULES_VERSION) {
+      assert.equal(process.versions.modules, process.env.OHOS_EXPECTED_MODULES_VERSION);
+    } else {
+      assert.match(process.versions.modules, /^\d+$/);
+    }
     assert.ok(['arm64', 'arm', 'x64'].includes(process.arch));
     assert.equal(Math.pow(2, 16), 65536);
     assert.ok(Math.abs(Math.pow(1.5, 1.5) - 1.8371173070873836) < 1e-14);

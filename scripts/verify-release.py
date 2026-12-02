@@ -47,17 +47,20 @@ def main():
     reproduction = report('source-reproduction.json')
     if reproduction['upstream_commit'] != manage.LOCK['node']['commit']:
         raise SystemExit('source reproduction used another upstream version')
-    for key, patch in [('npm_patch_sha256', manage.NPM_PATCH),
-                       ('arm_abi_patch_sha256', manage.ARM_ABI_PATCH),
-                       ('test_patch_sha256', manage.TEST_PATCH),
-                       ('tty_test_patch_sha256', manage.TTY_TEST_PATCH)]:
-        if reproduction.get(key) != manage.digest(patch):
+    arm_abi_sha = manage.digest(manage.ARM_ABI_PATCH) if manage.ARM_ABI_PATCH else None
+    for key, expected in [('npm_patch_sha256', manage.digest(manage.NPM_PATCH)),
+                          ('arm_abi_patch_sha256', arm_abi_sha),
+                          ('test_patch_sha256', manage.digest(manage.TEST_PATCH)),
+                          ('tty_test_patch_sha256', manage.digest(manage.TTY_TEST_PATCH))]:
+        if reproduction.get(key) != expected:
             raise SystemExit('source reproduction used another overlay: ' + key)
+    expected_corepack = manage.LOCK['node'].get('corepack_version')
+    expected_npm = manage.LOCK['node'].get('npm_version')
     results = []
     for arch, target in manage.TARGETS.items():
         name = f'node-v{manage.LOCK["node"]["version"]}-{target["name"]}'
-        metadata = json.loads((manage.ROOT / 'dist' / (name + '.json')).read_text())
-        archive = manage.ROOT / 'dist' / metadata['archive']
+        metadata = json.loads((manage.DIST / (name + '.json')).read_text())
+        archive = manage.DIST / metadata['archive']
         if manage.digest(archive) != metadata['archive_sha256']:
             raise SystemExit('archive checksum mismatch: ' + str(archive))
         with tarfile.open(archive, 'r:gz') as f:
@@ -85,10 +88,13 @@ def main():
             raise SystemExit('rerun smoke against the final packaged archive: ' + arch)
         if smoke.get('runtime_smoke_sha256') != manage.digest(manage.ROOT / 'tests/runtime-smoke.js'):
             raise SystemExit('rerun the current runtime smoke checks: ' + arch)
-        if smoke.get('corepack_smoke_sha256') != manage.digest(manage.ROOT / 'tests/corepack-smoke.js'):
-            raise SystemExit('rerun the current Corepack integration checks: ' + arch)
-        if smoke.get('corepack', {}).get('status') != 'passed':
-            raise SystemExit('Corepack integration checks did not pass: ' + arch)
+        if expected_npm and smoke.get('npm') != expected_npm:
+            raise SystemExit('npm integration version mismatch: ' + arch)
+        if expected_corepack:
+            if smoke.get('corepack_smoke_sha256') != manage.digest(manage.ROOT / 'tests/corepack-smoke.js'):
+                raise SystemExit('rerun the current Corepack integration checks: ' + arch)
+            if smoke.get('corepack', {}).get('status') != 'passed':
+                raise SystemExit('Corepack integration checks did not pass: ' + arch)
         run_id = a.default_run if arch == 'arm64' else a.architecture_run
         default = report(f'upstream-{arch}-{run_id}.json')
         native = report(f'upstream-{arch}-{a.native_run}.json')
@@ -127,14 +133,14 @@ def main():
                     raise SystemExit('baseline/recheck evidence changed: ' + str(path))
                 raw = json.loads(path.read_text())
                 verify_log(path, raw)
-        prefix = manage.ROOT / '.work/products' / name
+        prefix = manage.WORK / 'products' / name
         manage.inspect(prefix, arch)
         results.append({
             'arch': arch, 'archive': archive.name,
             'archive_sha256': metadata['archive_sha256'],
             'node_sha256': node_hash, 'runtime_smoke_checks': len(smoke['runtime']['checks']),
             'npm': smoke['npm'], 'npx': smoke['npx'],
-            'corepack': smoke['corepack'],
+            'corepack': smoke.get('corepack'),
             'native_fixtures_built': source['fixtures'],
             'upstream_regression': {key: default[key] for key in ['registered', 'passed', 'skipped', 'upstream_flaky_failures']},
             'regression_scope': 'complete default suite' if arch == 'arm64' else 'pinned architecture regression selection',
@@ -147,7 +153,7 @@ def main():
     summary = {'status': 'passed', 'node': manage.LOCK['node'],
                'patch_sha256': manage.digest(manage.PATCH), 'targets': results,
                'npm_patch_sha256': manage.digest(manage.NPM_PATCH),
-               'arm_abi_patch_sha256': manage.digest(manage.ARM_ABI_PATCH),
+               'arm_abi_patch_sha256': arm_abi_sha,
                'test_patch_sha256': manage.digest(manage.TEST_PATCH),
                'tty_test_patch_sha256': manage.digest(manage.TTY_TEST_PATCH),
                'verified_at': datetime.now(timezone.utc).isoformat(),

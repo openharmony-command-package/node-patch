@@ -12,11 +12,13 @@ deps/uv/src/unix/core.c
 deps/uv/src/unix/linux.c
 deps/v8/include/v8-memory-span.h
 deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc
+deps/v8/src/regexp/regexp-bytecodes-inl.h
 ohos-configure
 ohos_configure.py
 src/node.cc
 src/node_options.cc
 src/tracing/agent_legacy.cc
+src/tracing/agent_perfetto.cc
 test/abort/test-addon-uv-handle-leak.js
 test/addons/dlopen-ping-pong/test.js
 test/addons/register-signal-handler/test.js

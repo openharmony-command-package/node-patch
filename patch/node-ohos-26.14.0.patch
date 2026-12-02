@@ -1,24 +1,25 @@
 diff --git a/BUILDING.md b/BUILDING.md
-index 6770bd3711..d07b29d85b 100644
+index 1383c57e5d2d7779853a4eeb7156dfb1646ee25e..1a7b9cbad4d3c9a632e6d167bc2c25a7246a3fb0 100644
 --- a/BUILDING.md
 +++ b/BUILDING.md
-@@ -122,7 +122,9 @@ platforms. This is true regardless of entries in the table below.
- | SmartOS          | x64              | >= 18                             | Tier 2       |                                      |
- | AIX              | ppc64be >=power8 | >= 7.2 TL04                       | Tier 2       |                                      |
- | FreeBSD          | x64              | >= 13.2                           | Experimental |                                      |
--| OpenHarmony      | arm64            | >= 5.0                            | Experimental |                                      |
-+| OpenHarmony      | arm64            | >= 5.0                            | Experimental | `./ohos-configure`[^9]                |
-+| OpenHarmony      | armv7a           | >= 5.0                            | Experimental | Node.js `dest-cpu=arm`; see [^9]      |
-+| OpenHarmony      | x86\_64          | >= 5.0                            | Experimental | Node.js `dest-cpu=x64`; see [^9]      |
+@@ -128,7 +128,9 @@ platforms. This is true regardless of entries in the table below.
+ | SmartOS          | x64              | >= 18                             | Tier 2       |                                                            |
+ | AIX              | ppc64be >=power9 | >= 7.2 TL04                       | Tier 2       |                                                            |
+ | FreeBSD          | x64              | >= 13.2                           | Experimental |                                                            |
+-| OpenHarmony      | arm64            | >= 5.0                            | Experimental |                                                            |
++| OpenHarmony      | arm64            | >= 5.0                            | Experimental | `./ohos-configure`[^9]                                     |
++| OpenHarmony      | armv7a           | >= 5.0                            | Experimental | Node.js `dest-cpu=arm`; see [^9]                           |
++| OpenHarmony      | x86\_64          | >= 5.0                            | Experimental | Node.js `dest-cpu=x64`; see [^9]                           |
  
  <!--lint disable final-definition-->
  
-@@ -147,6 +149,21 @@ platforms. This is true regardless of entries in the table below.
- [^4]: Our macOS Binaries are compiled with 13.5 as a target. Xcode 16 is
-     required to compile.
+@@ -168,6 +170,22 @@ platforms. This is true regardless of entries in the table below.
+     be compatible with both Apple Silicon-based and Intel-based macOS versions but
+     they will be untested.
  
-+[^9]: OpenHarmony builds require the native SDK and Clang 19 or newer. Use
-+    `./ohos-configure /path/to/sdk/native arm64`, source
++[^9]: OpenHarmony builds require the native SDK, Clang 19 or newer, and a Rust
++    toolchain (`>= 1.86`) with the `*-unknown-linux-ohos` targets for bundled
++    Temporal support. Use `./ohos-configure /path/to/sdk/native arm64`, source
 +    `out/ohos-toolchain/arm64/build-env.sh`, then run `make -j4`.
 +    Supported targets are `arm64` (alias `aarch64`), `armv7a` (aliases `armv7`,
 +    `arm`), and `x86_64` (alias `x64`). Use separate build trees for each target.
@@ -36,10 +37,19 @@ index 6770bd3711..d07b29d85b 100644
  
  ### Supported toolchains
 diff --git a/configure.py b/configure.py
-index b826e24e3f..af0ccbfdf9 100755
+index ecd325186ac7932d95ca7407366483be20146f29..c7b3a70b278afec149f702405f5c2d37449a91db 100755
 --- a/configure.py
 +++ b/configure.py
-@@ -1630,6 +1630,8 @@ def configure_node_cctest_sources(o):
+@@ -1660,6 +1660,8 @@ def get_rust_cross_targets(host_arch, default_target):
+   if not rust_host_arch.startswith(rust_arch_prefixes.get(host_arch, ('',))):
+     if host_arch == 'ia32' and rust_host_arch == 'x86_64':
+       rust_host_target = f'i686-{rust_host_rest}'
++    elif host_arch == 'arm' and rust_host_arch == 'aarch64' and rust_host_rest == 'unknown-linux-gnu':
++      rust_host_target = 'armv7-unknown-linux-gnueabihf'
+     else:
+       return '', '', (f'Rust host triple {rust_host_target} does not match '
+                       f'the host toolset architecture {host_arch} (CC_host).')
+@@ -1952,6 +1954,8 @@ def configure_node_cctest_sources(o):
  def configure_node(o):
    if options.dest_os == 'android':
      o['variables']['OS'] = 'android'
@@ -48,18 +58,32 @@ index b826e24e3f..af0ccbfdf9 100755
    o['variables']['node_enable_experimentals'] = b(options.enable_all_experimentals)
    o['variables']['node_prefix'] = options.prefix
    o['variables']['node_install_npm'] = b(not options.without_npm)
-@@ -1660,6 +1662,10 @@ def configure_node(o):
+@@ -1982,6 +1986,9 @@ def configure_node(o):
+   o['variables']['host_arch'] = host_arch
    o['variables']['target_arch'] = target_arch
    o['variables']['node_byteorder'] = sys.byteorder
- 
 +  # Persist the build host for V8's separate host toolset when cross compiling.
 +  if options.dest_os == 'openharmony':
 +    o['variables']['host_os'] = 'mac' if sys.platform == 'darwin' else 'linux'
-+
+ 
+   # On Windows, cargo may default to the GNU target (e.g. x86_64-pc-windows-gnu)
+   # but Node.js requires MSVC-compatible libraries. Set explicit Rust target
+@@ -1994,6 +2001,14 @@ def configure_node(o):
+   # under Rosetta 2.
+   if flavor == 'mac' and target_arch == 'x64':
+     o['variables']['cargo_rust_target'] = 'x86_64-apple-darwin'
++  # OpenHarmony uses the standard OHOS Rust triples.
++  if flavor == 'openharmony':
++    ohos_rust = {
++      'arm64': 'aarch64-unknown-linux-ohos',
++      'arm': 'armv7-unknown-linux-ohos',
++      'x64': 'x86_64-unknown-linux-ohos',
++    }
++    o['variables']['cargo_rust_target'] = ohos_rust.get(target_arch, '')
+ 
    # Allow overriding the compiler - needed by embedders.
    if options.use_clang:
-     o['variables']['clang'] = 1
-@@ -1848,6 +1854,9 @@ def configure_node(o):
+@@ -2216,6 +2231,9 @@ def configure_node(o):
  
    if options.dest_os == 'android':
      shlib_suffix = 'so'
@@ -70,7 +94,7 @@ index b826e24e3f..af0ccbfdf9 100755
      shlib_suffix = '%s.dylib'
    elif sys.platform.startswith('aix'):
 diff --git a/deps/ada/ada.cpp b/deps/ada/ada.cpp
-index fd558881bf..172aeace99 100644
+index fd558881bf0530c4fea9dea0f0b86edec14514c0..172aeace997d67d6544f4507855454a62f3df63d 100644
 --- a/deps/ada/ada.cpp
 +++ b/deps/ada/ada.cpp
 @@ -6047,11 +6047,20 @@ bool is_label_valid(const std::u32string_view label) {
@@ -124,15 +148,17 @@ index fd558881bf..172aeace99 100644
        }
 diff --git a/deps/ohos-polyfill/include/ohos_cxx20_compat.h b/deps/ohos-polyfill/include/ohos_cxx20_compat.h
 new file mode 100644
-index 0000000000..8ae9b4b0e4
+index 0000000000000000000000000000000000000000..40363d4b442b03ad8a71d3f5e2de2f290d1e27c5
 --- /dev/null
 +++ b/deps/ohos-polyfill/include/ohos_cxx20_compat.h
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,243 @@
 +// OpenHarmony SDK libc++ C++20 compatibility for modern Node/V8.
 +// Force-included for OHOS target translation units only. The explicit target
 +// guards also keep it a no-op if a host tool happens to find this directory.
 +#ifndef DEPS_OHOS_POLYFILL_INCLUDE_OHOS_CXX20_COMPAT_H_
 +#define DEPS_OHOS_POLYFILL_INCLUDE_OHOS_CXX20_COMPAT_H_
++
++#if defined(__cplusplus) && __cplusplus >= 202002L
 +
 +// Pull in libc++ config first so we can un-gate incomplete ranges
 +// (libc++ only).
@@ -366,13 +392,15 @@ index 0000000000..8ae9b4b0e4
 +
 +}  // namespace std::ranges
 +
++#endif  // __cplusplus >= 202002L
++
 +#endif  // DEPS_OHOS_POLYFILL_INCLUDE_OHOS_CXX20_COMPAT_H_
 diff --git a/deps/ohos-polyfill/include/source_location b/deps/ohos-polyfill/include/source_location
 new file mode 100644
-index 0000000000..76362b5a55
+index 0000000000000000000000000000000000000000..91cd4d033f52cdaa17b444e3fe757aead9501684
 --- /dev/null
 +++ b/deps/ohos-polyfill/include/source_location
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,64 @@
 +// Minimal C++20 std::source_location polyfill for OpenHarmony SDK libc++
 +// builds that advertise C++20 but ship without <source_location>.
 +// This directory precedes the standard library include path. Forward to a
@@ -380,6 +408,8 @@ index 0000000000..76362b5a55
 +
 +#ifndef OHOS_POLYFILL_SOURCE_LOCATION_
 +#define OHOS_POLYFILL_SOURCE_LOCATION_
++
++#if defined(__cplusplus) && __cplusplus >= 202002L
 +
 +#if defined(__has_include_next)
 +# if __has_include_next(<source_location>)
@@ -432,9 +462,11 @@ index 0000000000..76362b5a55
 +
 +#endif  // !OHOS_HAS_NATIVE_SOURCE_LOCATION
 +
++#endif  // __cplusplus >= 202002L
++
 +#endif  // OHOS_POLYFILL_SOURCE_LOCATION_
 diff --git a/deps/openssl/openssl-cl_no_asm.gypi b/deps/openssl/openssl-cl_no_asm.gypi
-index c838da5cf9..5440cad976 100644
+index c838da5cf9ea85b8827e170ee3542ce2e26ba51a..5440cad976c773651deb4385f6e1c8c8e36446c2 100644
 --- a/deps/openssl/openssl-cl_no_asm.gypi
 +++ b/deps/openssl/openssl-cl_no_asm.gypi
 @@ -6,7 +6,7 @@
@@ -456,7 +488,7 @@ index c838da5cf9..5440cad976 100644
      }, 'target_arch=="mips64el" and OS=="linux"', {
        'includes': ['config/archs/linux64-mips64/no-asm/openssl-cl.gypi'],
 diff --git a/deps/openssl/openssl-fips_no_asm.gypi b/deps/openssl/openssl-fips_no_asm.gypi
-index ab8074cf43..4a0fe1a7e1 100644
+index ab8074cf4397a5a6b2850de571951c7201e8968c..4a0fe1a7e1adc64126be4a78bd51b571a54c9dfa 100644
 --- a/deps/openssl/openssl-fips_no_asm.gypi
 +++ b/deps/openssl/openssl-fips_no_asm.gypi
 @@ -7,7 +7,7 @@
@@ -478,7 +510,7 @@ index ab8074cf43..4a0fe1a7e1 100644
      }, 'target_arch=="mips64el" and OS=="linux"', {
        'includes': ['config/archs/linux64-mips64/no-asm/openssl-fips.gypi'],
 diff --git a/deps/openssl/openssl_common.gypi b/deps/openssl/openssl_common.gypi
-index 0650cdc8a0..1848193e5c 100644
+index 0650cdc8a03b02b60cda74a5420c98a4359461f6..1848193e5cdb68711a37405267f2aeb10757af86 100644
 --- a/deps/openssl/openssl_common.gypi
 +++ b/deps/openssl/openssl_common.gypi
 @@ -59,6 +59,15 @@
@@ -498,7 +530,7 @@ index 0650cdc8a0..1848193e5c 100644
        # linux and others
        'cflags': ['-Wno-missing-field-initializers',],
 diff --git a/deps/openssl/openssl_no_asm.gypi b/deps/openssl/openssl_no_asm.gypi
-index 8169f605d7..8c8d6cf5d8 100644
+index 8169f605d7d7f10d850b7df86c5b60672eeffb5b..8c8d6cf5d82eda2a081f1b5d38b75fe3d24f0510 100644
 --- a/deps/openssl/openssl_no_asm.gypi
 +++ b/deps/openssl/openssl_no_asm.gypi
 @@ -7,7 +7,7 @@
@@ -520,7 +552,7 @@ index 8169f605d7..8c8d6cf5d8 100644
      }, 'target_arch=="mips64el" and OS=="linux"', {
        'includes': ['config/archs/linux64-mips64/no-asm/openssl.gypi'],
 diff --git a/deps/uv/include/uv.h b/deps/uv/include/uv.h
-index da06345557..d93d70a7e8 100644
+index da06345557bb6c1e8c5f82547dcc2a13c431760d..d93d70a7e84a3c9cab610997bea165edf92e9173 100644
 --- a/deps/uv/include/uv.h
 +++ b/deps/uv/include/uv.h
 @@ -359,9 +359,14 @@ typedef enum {
@@ -555,7 +587,7 @@ index da06345557..d93d70a7e8 100644
  } uv_timeval_t;
  
 diff --git a/deps/uv/src/unix/core.c b/deps/uv/src/unix/core.c
-index 73027cbc52..6106b94dc8 100644
+index 73027cbc52ab0f10eee1efd603c071d8ba4239f4..6106b94dc8b2691c2fc56214df53c1f29700a7d4 100644
 --- a/deps/uv/src/unix/core.c
 +++ b/deps/uv/src/unix/core.c
 @@ -1389,6 +1389,12 @@ static int uv__getpwuid_r(uv_passwd_t *pwd, uid_t uid) {
@@ -572,9 +604,10 @@ index 73027cbc52..6106b94dc8 100644
    homedir_size = strlen(pw.pw_dir) + 1;
    shell_size = strlen(pw.pw_shell) + 1;
 diff --git a/deps/uv/src/unix/linux.c b/deps/uv/src/unix/linux.c
+index 110964884ddc04c9c373c429720f83e3c18566ed..2052acd15e897c1b643b08cddfe6085e3044f6a7 100644
 --- a/deps/uv/src/unix/linux.c
 +++ b/deps/uv/src/unix/linux.c
-@@ -453,7 +453,7 @@
+@@ -453,7 +453,7 @@ int uv__io_uring_register(int fd, unsigned opcode, void* arg, unsigned nargs) {
  
  
  static int uv__use_io_uring(uint32_t flags) {
@@ -584,10 +617,10 @@ diff --git a/deps/uv/src/unix/linux.c b/deps/uv/src/unix/linux.c
  #elif defined(__arm__) && __SIZEOF_POINTER__ == 4
    /* See https://github.com/libuv/libuv/issues/4158. */
 diff --git a/deps/v8/include/v8-memory-span.h b/deps/v8/include/v8-memory-span.h
-index 5916cdfe06..63759b2537 100644
+index 61f0ccf1efb34f83a1407884850cd0803f50a096..7144b5f2e8dd06fece26e06e519302c0c2f03804 100644
 --- a/deps/v8/include/v8-memory-span.h
 +++ b/deps/v8/include/v8-memory-span.h
-@@ -156,6 +156,7 @@ class V8_EXPORT MemorySpan {
+@@ -145,6 +145,7 @@ class V8_EXPORT MemorySpan {
     public:
      using difference_type = std::ptrdiff_t;
      using value_type = T;
@@ -596,10 +629,10 @@ index 5916cdfe06..63759b2537 100644
      using reference = value_type&;
      using iterator_category = std::random_access_iterator_tag;
 diff --git a/deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc b/deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc
-index 3f241a1b10..c8661abf35 100644
+index 5f6b9192eddc2f5ddd677c55088f149d5d3a137b..922118a9c5479f6813d03c65311adeb86db4d765 100644
 --- a/deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc
 +++ b/deps/v8/src/compiler/turboshaft/wasm-shuffle-reducer.cc
-@@ -335,7 +335,7 @@ void WasmShuffleAnalyzer::ProcessShuffleOfLoads(const Simd128ShuffleOp& shuffle,
+@@ -461,7 +461,7 @@ void WasmShuffleAnalyzer::ProcessShuffleOfLoads(const Simd128ShuffleOp& shuffle,
  
    if (!DemandedByteLanes(&shuffle)) {
      // Full width shuffles.
@@ -608,9 +641,24 @@ index 3f241a1b10..c8661abf35 100644
      std::copy_n(shuffle.shuffle, kSimd128Size, shuffle_bytes.begin());
      auto canonical = wasm::SimdShuffle::TryMatchCanonical(shuffle_bytes);
      switch (canonical) {
+diff --git a/deps/v8/src/regexp/regexp-bytecodes-inl.h b/deps/v8/src/regexp/regexp-bytecodes-inl.h
+index 1b99743395fd10b68681c61b18dfdab31a6e7772..ae0c462bd6522ea3ff14563c8d8ce8f3014f2837 100644
+--- a/deps/v8/src/regexp/regexp-bytecodes-inl.h
++++ b/deps/v8/src/regexp/regexp-bytecodes-inl.h
+@@ -75,7 +75,9 @@ constexpr int CountOf() {
+ 
+ template <size_t N>
+ consteval std::array<std::string_view, N> SplitNames(const char* raw_names) {
+-  std::array<std::string_view, N> result;
++  // Value-initialize so empty packs are valid constant expressions on older
++  // libc++ implementations such as the OpenHarmony SDK's.
++  std::array<std::string_view, N> result{};
+   std::string_view names(raw_names);
+ 
+   // Remove '(' and ')'.
 diff --git a/ohos-configure b/ohos-configure
 new file mode 100755
-index 0000000000..be6e443948
+index 0000000000000000000000000000000000000000..be6e4439484318381578a9017546656f14399f66
 --- /dev/null
 +++ b/ohos-configure
 @@ -0,0 +1,36 @@
@@ -652,7 +700,7 @@ index 0000000000..be6e443948
 +  sys.exit(1)
 diff --git a/ohos_configure.py b/ohos_configure.py
 new file mode 100644
-index 0000000000..123eac9c2f
+index 0000000000000000000000000000000000000000..123eac9c2f750c6483750fd97b7f1617afdf4ae9
 --- /dev/null
 +++ b/ohos_configure.py
 @@ -0,0 +1,618 @@
@@ -1275,9 +1323,10 @@ index 0000000000..123eac9c2f
 +if __name__ == '__main__':
 +    main()
 diff --git a/src/node.cc b/src/node.cc
+index e6a1c7d577ce2768315791b8b77cbde97b62c904..b4d8d62a8b949b8a28a82b448ad70ca8c482fccd 100644
 --- a/src/node.cc
 +++ b/src/node.cc
-@@ -103,6 +103,10 @@
+@@ -101,6 +101,10 @@
  #include <fcntl.h>  // _O_RDWR
  #include <sys/types.h>
  
@@ -1288,7 +1337,7 @@ diff --git a/src/node.cc b/src/node.cc
  #if defined(NODE_HAVE_I18N_SUPPORT)
  #include <unicode/uvernum.h>
  #include <unicode/utypes.h>
-@@ -1303,6 +1307,37 @@
+@@ -1361,6 +1365,37 @@ InitializeOncePerProcessInternal(const std::vector<std::string>& args,
    }
  
    if (!(flags & ProcessInitializationFlags::kNoInitializeV8)) {
@@ -1327,10 +1376,10 @@ diff --git a/src/node.cc b/src/node.cc
  
      // Disable absl deadlock detection in V8 as it reports false-positive cases.
 diff --git a/src/node_options.cc b/src/node_options.cc
-index 9ccad939f1..97ff8dc027 100644
+index 0c6e2d6fd473d3eeea8478bccddaccacfe06a48b..d6dc6447ef4017a22cf26643ebb773b8f5963449 100644
 --- a/src/node_options.cc
 +++ b/src/node_options.cc
-@@ -60,18 +60,32 @@ void DebugOptions::CheckOptions(std::vector<std::string>* errors,
+@@ -62,18 +62,32 @@ void DebugOptions::CheckOptions(std::vector<std::string>* errors,
    }
  
    using std::operator""sv;
@@ -1374,7 +1423,7 @@ index 9ccad939f1..97ff8dc027 100644
    }
  }
 diff --git a/src/tracing/agent_legacy.cc b/src/tracing/agent_legacy.cc
-index c6c4a1e1ad..d7761fa189 100644
+index c6c4a1e1ada42f735d5c74dd93c88bae88b83a96..d7761fa189fe29f99031f956ab71789d61e86c6b 100644
 --- a/src/tracing/agent_legacy.cc
 +++ b/src/tracing/agent_legacy.cc
 @@ -262,12 +262,22 @@ void LegacyTracingAgent::StartTracing(const std::string& categories) {
@@ -1405,8 +1454,40 @@ index c6c4a1e1ad..d7761fa189 100644
    }
  
    tracing_file_writer_ =
+diff --git a/src/tracing/agent_perfetto.cc b/src/tracing/agent_perfetto.cc
+index 289b73e8c0ffcd3522e724744fce5bb25e2a4ed9..72e8e81981f0f8bd52a4a0af41719a86061f8588 100644
+--- a/src/tracing/agent_perfetto.cc
++++ b/src/tracing/agent_perfetto.cc
+@@ -370,12 +370,22 @@ AgentWriterHandle PerfettoTracingAgent::AddClient(
+ void PerfettoTracingAgent::StartTracing(const std::string& categories) {
+   if (tracing_file_writer_.has_value()) return;
+ 
+-  using std::operator""sv;
+-  auto parts = std::views::split(categories, ","sv);
+-
+   std::set<std::string> categories_set;
+-  for (const auto& s : parts) {
+-    categories_set.emplace(std::string(s.data(), s.size()));
++  // Portable comma-split (std::views::split missing on some OHOS libc++).
++  {
++    std::string_view rest = categories;
++    while (!rest.empty()) {
++      auto comma = rest.find(',');
++      auto part =
++          comma == std::string_view::npos ? rest : rest.substr(0, comma);
++      categories_set.emplace(part);
++      if (comma == std::string_view::npos) break;
++      rest.remove_prefix(comma + 1);
++      if (rest.empty()) {
++        categories_set.emplace();
++        break;
++      }
++    }
+   }
+ 
+   tracing_file_writer_ =
 diff --git a/test/abort/test-addon-uv-handle-leak.js b/test/abort/test-addon-uv-handle-leak.js
-index dad245ad61..c30bd30807 100644
+index dad245ad61bbb2a38ac6ee480f5008bfb3182749..c30bd30807b503794b82d97c4d21b0e57f41df2b 100644
 --- a/test/abort/test-addon-uv-handle-leak.js
 +++ b/test/abort/test-addon-uv-handle-leak.js
 @@ -79,6 +79,7 @@ if (process.argv[2] === 'child') {
@@ -1418,7 +1499,7 @@ index dad245ad61..c30bd30807 100644
          common.isWindows)) {
      assert(stderr.includes('ExampleOwnerClass'), stderr);
 diff --git a/test/addons/dlopen-ping-pong/test.js b/test/addons/dlopen-ping-pong/test.js
-index c3461d8bd2..e4e7e86a39 100644
+index c3461d8bd269c57cc38416317d704bce6f26bff4..e4e7e86a395eff347a582e72bea065bf2f3d1e69 100644
 --- a/test/addons/dlopen-ping-pong/test.js
 +++ b/test/addons/dlopen-ping-pong/test.js
 @@ -1,7 +1,7 @@
@@ -1431,7 +1512,7 @@ index c3461d8bd2..e4e7e86a39 100644
  
  const assert = require('assert');
 diff --git a/test/addons/register-signal-handler/test.js b/test/addons/register-signal-handler/test.js
-index 145baf2da6..c78c8d1067 100644
+index 145baf2da610e661cb14fbef0cc5ec35096e4315..c78c8d10679c6673ca8b1b8ef89ac48860ff05ff 100644
 --- a/test/addons/register-signal-handler/test.js
 +++ b/test/addons/register-signal-handler/test.js
 @@ -36,6 +36,11 @@ for (const raiseSignal of [ 'SIGABRT', 'SIGSEGV' ]) {
@@ -1447,7 +1528,7 @@ index 145baf2da6..c78c8d1067 100644
      // addon test. We require this file as an abort test as well, though,
      // with ALLOW_CRASHES set.
 diff --git a/test/addons/worker-addon/test.js b/test/addons/worker-addon/test.js
-index 50191d183d..3179fc742f 100644
+index 50191d183da544590fce78befd7a71a5a63e7948..3179fc742f0290075f6fb0b8f1063e17a1f20d05 100644
 --- a/test/addons/worker-addon/test.js
 +++ b/test/addons/worker-addon/test.js
 @@ -34,7 +34,8 @@ switch (process.argv[2]) {
@@ -1461,7 +1542,7 @@ index 50191d183d..3179fc742f 100644
  for (const { test, expected } of [
    { test: 'worker', expected: [ 'ctor cleanup dtor ' ] },
 diff --git a/test/common/assertSnapshot.js b/test/common/assertSnapshot.js
-index c363ded73e..cdfeac0d91 100644
+index c363ded73ef3e8cd2843da6c05169fc998a619cc..cdfeac0d918e7448f9cc62c5bac95a088476a7f8 100644
 --- a/test/common/assertSnapshot.js
 +++ b/test/common/assertSnapshot.js
 @@ -128,13 +128,19 @@ function transformProjectRoot() {
@@ -1516,10 +1597,10 @@ index c363ded73e..cdfeac0d91 100644
    const { stdout, stderr } = await common.spawnPromisified(executable, args, options);
    await assertSnapshot(transform(`${stdout}${stderr}`), filename);
 diff --git a/test/common/index.js b/test/common/index.js
-index 0f2d695bbc..2b7ecd97e8 100755
+index a2c7106a528c005f558c98d7cf5d1f03d543be1e..5014c08e5caa250407e4136f4d3bb27c5ed3119c 100755
 --- a/test/common/index.js
 +++ b/test/common/index.js
-@@ -161,6 +161,7 @@ const isFreeBSD = process.platform === 'freebsd';
+@@ -184,6 +184,7 @@ const isFreeBSD = process.platform === 'freebsd';
  const isOpenBSD = process.platform === 'openbsd';
  const isLinux = process.platform === 'linux';
  const isMacOS = process.platform === 'darwin';
@@ -1527,7 +1608,7 @@ index 0f2d695bbc..2b7ecd97e8 100755
  const isASan = process.config.variables.asan === 1;
  const isRiscv64 = process.arch === 'riscv64';
  const isDebug = process.features.debug;
-@@ -303,6 +304,9 @@ function platformTimeout(ms) {
+@@ -327,6 +328,9 @@ function platformTimeout(ms) {
      return multipliers.four * ms;
    }
  
@@ -1537,7 +1618,7 @@ index 0f2d695bbc..2b7ecd97e8 100755
    return ms;
  }
  
-@@ -981,6 +985,7 @@ const common = {
+@@ -1037,6 +1041,7 @@ const common = {
    isFreeBSD,
    isLinux,
    isOpenBSD,
@@ -1546,10 +1627,10 @@ index 0f2d695bbc..2b7ecd97e8 100755
    isPi,
    isRiscv64,
 diff --git a/test/common/index.mjs b/test/common/index.mjs
-index a9704d83c2..b38b20f54f 100644
+index 9f81a2b920eea4c7cd53af42e3e70ff48a06e4d2..35557a72eb523700ebc7d75a71cd0bf11fc5fc5c 100644
 --- a/test/common/index.mjs
 +++ b/test/common/index.mjs
-@@ -28,6 +28,7 @@ const {
+@@ -33,6 +33,7 @@ const {
    isInsideDirWithUnusualChars,
    isLinux,
    isOpenBSD,
@@ -1557,7 +1638,7 @@ index a9704d83c2..b38b20f54f 100644
    isMacOS,
    isRiscv64,
    isSunOS,
-@@ -82,6 +83,7 @@ export {
+@@ -93,6 +94,7 @@ export {
    isInsideDirWithUnusualChars,
    isLinux,
    isOpenBSD,
@@ -1566,7 +1647,7 @@ index a9704d83c2..b38b20f54f 100644
    isRiscv64,
    isSunOS,
 diff --git a/test/fixtures/run-script/node_modules/.bin/positional-args b/test/fixtures/run-script/node_modules/.bin/positional-args
-index 18c7bfa0e4..1739ce69c9 100755
+index 18c7bfa0e466a75052e0509da9886b449e9abfa5..1739ce69c97fb77053aff0d39636c41f8b48e7af 100755
 --- a/test/fixtures/run-script/node_modules/.bin/positional-args
 +++ b/test/fixtures/run-script/node_modules/.bin/positional-args
 @@ -1,3 +1,3 @@
@@ -1575,7 +1656,7 @@ index 18c7bfa0e4..1739ce69c9 100755
  echo "Arguments: '$@'"
  echo "The total number of arguments is: $#"
 diff --git a/test/parallel/test-child-process-default-options.js b/test/parallel/test-child-process-default-options.js
-index 39f90deaeb..946bfe5457 100644
+index 39f90deaebb7aa0ccf5f12fe4c7836405987fc2b..946bfe5457f63ce1e3bc0f128699408f45f7eaab 100644
 --- a/test/parallel/test-child-process-default-options.js
 +++ b/test/parallel/test-child-process-default-options.js
 @@ -20,7 +20,8 @@
@@ -1598,7 +1679,7 @@ index 39f90deaeb..946bfe5457 100644
  
  let response = '';
 diff --git a/test/parallel/test-child-process-env.js b/test/parallel/test-child-process-env.js
-index f9815ff015..4b839f4689 100644
+index f9815ff0154f7d69906c0cf6e05193180589b528..4b839f4689692761c18b6f29343d65c9eb5424cd 100644
 --- a/test/parallel/test-child-process-env.js
 +++ b/test/parallel/test-child-process-env.js
 @@ -22,6 +22,7 @@
@@ -1619,7 +1700,7 @@ index f9815ff015..4b839f4689 100644
  
  
 diff --git a/test/parallel/test-child-process-exec-env.js b/test/parallel/test-child-process-exec-env.js
-index f515643619..d2af9c090b 100644
+index f5156436199ff6fd80ad4e49aa75ec4b5e41fa65..d2af9c090bf2758c99c4808d938b42afb028382a 100644
 --- a/test/parallel/test-child-process-exec-env.js
 +++ b/test/parallel/test-child-process-exec-env.js
 @@ -20,7 +20,8 @@
@@ -1643,13 +1724,13 @@ index f515643619..d2af9c090b 100644
    child = exec('set',
                 { env: { ...process.env, 'HELLO': 'WORLD' } },
 diff --git a/test/parallel/test-child-process-exec-timeout-expire.js b/test/parallel/test-child-process-exec-timeout-expire.js
-index 0fd4f85cbc..4d500071dd 100644
+index e7c3b17c3ec1b8d8b657cb42ca39c126f644e072..067f9b30df112dfde487703d11778d926beedc72 100644
 --- a/test/parallel/test-child-process-exec-timeout-expire.js
 +++ b/test/parallel/test-child-process-exec-timeout-expire.js
-@@ -29,10 +29,18 @@ cp.exec(cmd, {
- 
+@@ -30,10 +30,18 @@ cp.exec(cmd, {
    let sigterm = 'SIGTERM';
    assert.strictEqual(err.killed, true);
+   assert.strictEqual(err.timedOut, true);
 -  // TODO OpenBSD returns a null signal and 143 for code
 +  // OpenBSD returns null signal and 143 for code. OpenHarmony QEMU guests may
 +  // report either Linux-style (code null + SIGTERM) or shell-style 143 with a
@@ -1667,7 +1748,7 @@ index 0fd4f85cbc..4d500071dd 100644
      assert.strictEqual(err.code, null);
    }
 diff --git a/test/parallel/test-child-process-set-blocking.js b/test/parallel/test-child-process-set-blocking.js
-index 6dcfa93141..9db37c7ab5 100644
+index 6dcfa931417c5d015b763b428af451ae8907ef7f..9db37c7ab5fabd4b931a27772318eed1043f2f47 100644
 --- a/test/parallel/test-child-process-set-blocking.js
 +++ b/test/parallel/test-child-process-set-blocking.js
 @@ -26,8 +26,12 @@ const ch = require('child_process');
@@ -1685,7 +1766,7 @@ index 6dcfa93141..9db37c7ab5 100644
  });
  
 diff --git a/test/parallel/test-child-process-spawn-event.js b/test/parallel/test-child-process-spawn-event.js
-index c025d86286..8b33691129 100644
+index c025d8628681e880834459d16c3f089a76914d3c..8b33691129c6778812bb14576e5af16cf7577414 100644
 --- a/test/parallel/test-child-process-spawn-event.js
 +++ b/test/parallel/test-child-process-spawn-event.js
 @@ -17,7 +17,7 @@ function mustCallAfterSpawn() {
@@ -1698,7 +1779,7 @@ index c025d86286..8b33691129 100644
  subprocess.stdout.on('close', mustCallAfterSpawn());
  subprocess.stderr.on('data', common.mustNotCall());
 diff --git a/test/parallel/test-dgram-bind-fd.js b/test/parallel/test-dgram-bind-fd.js
-index daf7f8064b..5278108615 100644
+index daf7f8064bda4578f83069e3ce34b755c2300648..52781086151c03e4745ffbb3491ec083c3aff85a 100644
 --- a/test/parallel/test-dgram-bind-fd.js
 +++ b/test/parallel/test-dgram-bind-fd.js
 @@ -77,7 +77,7 @@ const BUFFER_SIZE = 4096;
@@ -1711,7 +1792,7 @@ index daf7f8064b..5278108615 100644
          assert.strictEqual(recvBufferSize, expectedBufferSize);
          assert.strictEqual(sendBufferSize, expectedBufferSize);
 diff --git a/test/parallel/test-dgram-send-cb-quelches-error.js b/test/parallel/test-dgram-send-cb-quelches-error.js
-index 106d2870c2..2ea40184da 100644
+index 106d2870c2fd42689be5b4d2fa078a885a91895b..2ea40184daa15db8e77c904cec4bc6697d4f1b6c 100644
 --- a/test/parallel/test-dgram-send-cb-quelches-error.js
 +++ b/test/parallel/test-dgram-send-cb-quelches-error.js
 @@ -7,8 +7,12 @@ const dns = require('dns');
@@ -1746,7 +1827,7 @@ index 106d2870c2..2ea40184da 100644
  
  function onEvent(err) {
 diff --git a/test/parallel/test-dgram-socket-buffer-size.js b/test/parallel/test-dgram-socket-buffer-size.js
-index fcc492a958..1c84042097 100644
+index fcc492a958215c28a70538867880fa6fc4ca0eaf..1c84042097c99735376b5ed771c7df22baf21b26 100644
 --- a/test/parallel/test-dgram-socket-buffer-size.js
 +++ b/test/parallel/test-dgram-socket-buffer-size.js
 @@ -114,7 +114,8 @@ function getExpectedError(type) {
@@ -1760,7 +1841,7 @@ index fcc492a958..1c84042097 100644
      assert.strictEqual(socket.getSendBufferSize(), expectedBufferSize);
      socket.close();
 diff --git a/test/parallel/test-fs-write-sigxfsz.js b/test/parallel/test-fs-write-sigxfsz.js
-index d5290d7d84..61f1bbdeb0 100644
+index d5290d7d84216d053d3bfbd2340be17d5ca373c1..61f1bbdeb036441e01100638324bcd043db078b9 100644
 --- a/test/parallel/test-fs-write-sigxfsz.js
 +++ b/test/parallel/test-fs-write-sigxfsz.js
 @@ -14,13 +14,27 @@ if (common.isWindows)
@@ -1794,7 +1875,7 @@ index d5290d7d84..61f1bbdeb0 100644
    const needle = 'Error: EFBIG: file too large, write';
    const ok = haystack.includes(needle);
 diff --git a/test/parallel/test-http2-invalid-last-stream-id.js b/test/parallel/test-http2-invalid-last-stream-id.js
-index c6e4e78dfb..55d626e8b3 100644
+index c6e4e78dfb82ed56bcd53642b21365cf3c20005b..55d626e8b3eb12230b61985840f1bfeff9b7a1d5 100644
 --- a/test/parallel/test-http2-invalid-last-stream-id.js
 +++ b/test/parallel/test-http2-invalid-last-stream-id.js
 @@ -13,7 +13,9 @@ async function sendInvalidLastStreamId(server) {
@@ -1809,7 +1890,7 @@ index c6e4e78dfb..55d626e8b3 100644
      client.connect(address.port);
    } else {
 diff --git a/test/parallel/test-http2-premature-close.js b/test/parallel/test-http2-premature-close.js
-index df30c42918..00dba57497 100644
+index df30c429188b69561bae73ba8ab7f648cbe856d5..00dba57497f95b10e6a36c2ac4629484aa68030f 100644
 --- a/test/parallel/test-http2-premature-close.js
 +++ b/test/parallel/test-http2-premature-close.js
 @@ -11,7 +11,9 @@ async function requestAndClose(server) {
@@ -1824,7 +1905,7 @@ index df30c42918..00dba57497 100644
      client.connect(address.port);
    } else {
 diff --git a/test/parallel/test-listen-fd-ebadf.js b/test/parallel/test-listen-fd-ebadf.js
-index 351500be28..9e8f554e83 100644
+index 351500be2824f164e7c45d7ae30cd6f70ac28411..9e8f554e83d33d545c41584406b7dc2b93d7a641 100644
 --- a/test/parallel/test-listen-fd-ebadf.js
 +++ b/test/parallel/test-listen-fd-ebadf.js
 @@ -42,5 +42,10 @@ net.createServer(common.mustNotCall()).listen({ fd: invalidFd })
@@ -1840,7 +1921,7 @@ index 351500be28..9e8f554e83 100644
 +  }
  }
 diff --git a/test/parallel/test-net-autoselectfamily.js b/test/parallel/test-net-autoselectfamily.js
-index 0fdac23a6f..6a96164bdb 100644
+index 0fdac23a6f6e9aa3bf3e1e56771cb0d8c69c8bd7..6a96164bdb818fdad6e3383bfec7bc5b4c183f49 100644
 --- a/test/parallel/test-net-autoselectfamily.js
 +++ b/test/parallel/test-net-autoselectfamily.js
 @@ -65,14 +65,21 @@ const autoSelectFamilyAttemptTimeout = common.defaultAutoSelectFamilyAttemptTime
@@ -1886,7 +1967,7 @@ index 0fdac23a6f..6a96164bdb 100644
            `104.20.22.46:${port}`,
            `2606:4700::6810:84e5:${port}`,
 diff --git a/test/parallel/test-net-socket-connect-without-cb.js b/test/parallel/test-net-socket-connect-without-cb.js
-index 274083eb29..f24543c9c5 100644
+index 274083eb290eca9042e28e51ea5944399aad608f..f24543c9c58f2f313cf320a98fd2019fe29e7aec 100644
 --- a/test/parallel/test-net-socket-connect-without-cb.js
 +++ b/test/parallel/test-net-socket-connect-without-cb.js
 @@ -17,7 +17,9 @@ const server = net.createServer(common.mustCall(function(conn) {
@@ -1902,7 +1983,7 @@ index 274083eb29..f24543c9c5 100644
    } else {
 diff --git a/test/parallel/test-ohos-configure-arch-map.js b/test/parallel/test-ohos-configure-arch-map.js
 new file mode 100644
-index 0000000000..d9ece802c2
+index 0000000000000000000000000000000000000000..d9ece802c2e0809f5b5e5a75bcd1a0b71765c661
 --- /dev/null
 +++ b/test/parallel/test-ohos-configure-arch-map.js
 @@ -0,0 +1,124 @@
@@ -2032,7 +2113,7 @@ index 0000000000..d9ece802c2
 +assert.match(polyBody, /__builtin_FILE/);
 diff --git a/test/parallel/test-ohos-platform-identity.js b/test/parallel/test-ohos-platform-identity.js
 new file mode 100644
-index 0000000000..dbe12a954f
+index 0000000000000000000000000000000000000000..dbe12a954f78a52cfe0135c9b73ad30d704f41d8
 --- /dev/null
 +++ b/test/parallel/test-ohos-platform-identity.js
 @@ -0,0 +1,73 @@
@@ -2110,7 +2191,7 @@ index 0000000000..dbe12a954f
 +  }));
 +}));
 diff --git a/test/parallel/test-process-constants-noatime.js b/test/parallel/test-process-constants-noatime.js
-index bd1a848ed7..fbaa980246 100644
+index bd1a848ed7aa740920bc4df8dbc3790012da9d68..fbaa980246714540a6f6d73218127710381951d7 100644
 --- a/test/parallel/test-process-constants-noatime.js
 +++ b/test/parallel/test-process-constants-noatime.js
 @@ -4,7 +4,8 @@ const common = require('../common');
@@ -2124,7 +2205,7 @@ index bd1a848ed7..fbaa980246 100644
    assert.strictEqual(constants.O_NOATIME, 0x40000);
  } else {
 diff --git a/test/parallel/test-process-euid-egid.js b/test/parallel/test-process-euid-egid.js
-index 3f4934233a..200df17603 100644
+index 3f4934233a63087b1522dd4dc6cb70f595cd2fe4..200df1760326b6ff222307846a50727ccc133edd 100644
 --- a/test/parallel/test-process-euid-egid.js
 +++ b/test/parallel/test-process-euid-egid.js
 @@ -2,6 +2,10 @@
@@ -2170,7 +2251,7 @@ index 3f4934233a..200df17603 100644
  const newuid = process.geteuid();
  assert.notStrictEqual(newuid, olduid);
 diff --git a/test/parallel/test-tcp-wrap-listen.js b/test/parallel/test-tcp-wrap-listen.js
-index 367b3bb426..d4bd64ebae 100644
+index 367b3bb426387213dac91d57b8723a75b69f1f0e..d4bd64ebaedbacf1d2610a79122eb8d69d140996 100644
 --- a/test/parallel/test-tcp-wrap-listen.js
 +++ b/test/parallel/test-tcp-wrap-listen.js
 @@ -86,7 +86,9 @@ server.onconnection = common.mustCall((err, client) => {
@@ -2185,7 +2266,7 @@ index 367b3bb426..d4bd64ebae 100644
  c.on('connect', common.mustCall(() => { c.end('hello world'); }));
  
 diff --git a/test/sequential/test-child-process-execsync.js b/test/sequential/test-child-process-execsync.js
-index a7f28b79f4..bf07b7389d 100644
+index a7f28b79f453e842487e934f7ccad2f69b9fd704..bf07b7389d482fde9ff8b1e11f8387787887673f 100644
 --- a/test/sequential/test-child-process-execsync.js
 +++ b/test/sequential/test-child-process-execsync.js
 @@ -52,7 +52,8 @@ let caught = false;
@@ -2199,7 +2280,7 @@ index a7f28b79f4..bf07b7389d 100644
  } catch (e) {
    caught = true;
 diff --git a/test/sequential/test-fs-watch.js b/test/sequential/test-fs-watch.js
-index 8db27a79e3..62dba5c547 100644
+index 8db27a79e33d0abe5f51ca92d9e15f246bddc8de..62dba5c547fcc7a70612719e7a6e34191ea383b3 100644
 --- a/test/sequential/test-fs-watch.js
 +++ b/test/sequential/test-fs-watch.js
 @@ -37,6 +37,7 @@ if (!isMainThread) {
@@ -2211,7 +2292,7 @@ index 8db27a79e3..62dba5c547 100644
                         common.isAIX;
  
 diff --git a/test/sequential/test-http-server-keep-alive-timeout-slow-client-headers.js b/test/sequential/test-http-server-keep-alive-timeout-slow-client-headers.js
-index 453831ecba..070011bc41 100644
+index 453831ecba88a234721a3873cbd4159d2860c1ab..070011bc412f750b9a2712f8c4652129b2d76036 100644
 --- a/test/sequential/test-http-server-keep-alive-timeout-slow-client-headers.js
 +++ b/test/sequential/test-http-server-keep-alive-timeout-slow-client-headers.js
 @@ -9,7 +9,8 @@ const server = http.createServer(common.mustCall((req, res) => {
@@ -2248,7 +2329,7 @@ index 453831ecba..070011bc41 100644
        callback();
      }
 diff --git a/test/sequential/test-watch-mode-worker.mjs b/test/sequential/test-watch-mode-worker.mjs
-index 330ecbeddf..5f726a61db 100644
+index 330ecbeddfc42a6bbb64e731bc77bb85d560f2c0..5f726a61dbc6f8aa94c968885c9deda857357b40 100644
 --- a/test/sequential/test-watch-mode-worker.mjs
 +++ b/test/sequential/test-watch-mode-worker.mjs
 @@ -77,6 +77,13 @@ async function runWriteSucceed({
@@ -2278,18 +2359,9 @@ index 330ecbeddf..5f726a61db 100644
      const dir = createTmpDir();
      const worker = path.join(dir, 'worker.js');
 diff --git a/test/sequential/test-watch-mode.mjs b/test/sequential/test-watch-mode.mjs
-index 54132b7f81..6a02b99054 100644
+index dbe32cc54e230523ce31ec5be92cf52abb7c2a57..e272cae8bac897a90a06be4b7cc1a3fdb09e2653 100644
 --- a/test/sequential/test-watch-mode.mjs
 +++ b/test/sequential/test-watch-mode.mjs
-@@ -86,7 +86,7 @@ function runInBackground({ args = [], options = {}, completed = 'Completed runni
-       future.resolve();
-       return { stdout, stderr };
-     },
--    restart(timeout = 1000) {
-+    restart(timeout = common.platformTimeout(1000)) {
-       if (!child) {
-         run();
-       }
 @@ -174,7 +174,10 @@ async function failWriteSucceed({ file, watchedFile }) {
  
  tmpdir.refresh();
@@ -2311,7 +2383,7 @@ index 54132b7f81..6a02b99054 100644
      } });
  
      assert.strictEqual(stderr, '');
-@@ -414,7 +417,9 @@ describe('watch mode', { concurrency: !process.env.TEST_PARALLEL, timeout: 60_00
+@@ -416,7 +419,9 @@ describe('watch mode', { concurrency: !process.env.TEST_PARALLEL, timeout: 60_00
      ]);
    });
  
@@ -2322,18 +2394,18 @@ index 54132b7f81..6a02b99054 100644
      const file = createTmpFile(`
  console.log("running");
  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
-@@ -874,7 +879,7 @@ process.on('message', (message) => {
+@@ -876,7 +881,7 @@ process.on('message', (message) => {
      const configFile = createTmpFile(JSON.stringify({ watch: { 'watch': true } }), '.json');
      const { stderr, stdout } = await runWriteSucceed({
-       file, watchedFile: file, args: [`--experimental-config-file=${configFile}`, file], options: {
+       file, watchedFile: file, args: [`--config-file=${configFile}`, file], options: {
 -        timeout: 10000,
 +        timeout: common.platformTimeout(10_000),
        },
      });
  
-@@ -925,7 +930,7 @@ process.on('message', (message) => {
+@@ -927,7 +932,7 @@ process.on('message', (message) => {
        watchedFile: file,
-       args: ['--experimental-default-config-file', file],
+       args: ['--config-file', file],
        options: {
 -        timeout: 10000,
 +        timeout: common.platformTimeout(10_000),
@@ -2341,7 +2413,7 @@ index 54132b7f81..6a02b99054 100644
        },
      });
 diff --git a/test/sequential/test-without-async-context-frame.mjs b/test/sequential/test-without-async-context-frame.mjs
-index e7342f03a4..de996ca648 100644
+index e7342f03a4ee889f6b81b53256b06c616e61dcfc..de996ca648382e5ab5c21fb7d119760c242f8645 100644
 --- a/test/sequential/test-without-async-context-frame.mjs
 +++ b/test/sequential/test-without-async-context-frame.mjs
 @@ -1,7 +1,13 @@
@@ -2411,7 +2483,7 @@ index e7342f03a4..de996ca648 100644
 +}
 diff --git a/tools/ohos/Dockerfile b/tools/ohos/Dockerfile
 new file mode 100644
-index 0000000000..e8d271b283
+index 0000000000000000000000000000000000000000..e8d271b283bab6695cf4779121091bc936dcae44
 --- /dev/null
 +++ b/tools/ohos/Dockerfile
 @@ -0,0 +1,18 @@
@@ -2435,7 +2507,7 @@ index 0000000000..e8d271b283
 +WORKDIR /work
 diff --git a/tools/ohos/README.md b/tools/ohos/README.md
 new file mode 100644
-index 0000000000..231465e707
+index 0000000000000000000000000000000000000000..231465e707dbc4358e0f5fd8826f9f60c7160afd
 --- /dev/null
 +++ b/tools/ohos/README.md
 @@ -0,0 +1,46 @@
@@ -2487,7 +2559,7 @@ index 0000000000..231465e707
 +remote status and separate output streams and recreates resource limits.
 diff --git a/tools/ohos/armv7-host-compiler b/tools/ohos/armv7-host-compiler
 new file mode 100755
-index 0000000000..8d87cecc1f
+index 0000000000000000000000000000000000000000..8d87cecc1f868967d92714b074dae7ea5073ecbb
 --- /dev/null
 +++ b/tools/ohos/armv7-host-compiler
 @@ -0,0 +1,18 @@
@@ -2511,7 +2583,7 @@ index 0000000000..8d87cecc1f
 +  "$@" -mfloat-abi=hard
 diff --git a/tools/ohos/build-test-addons.py b/tools/ohos/build-test-addons.py
 new file mode 100755
-index 0000000000..57455fa131
+index 0000000000000000000000000000000000000000..57455fa13138fb111d27192b7630466492dd79b4
 --- /dev/null
 +++ b/tools/ohos/build-test-addons.py
 @@ -0,0 +1,250 @@
@@ -2767,7 +2839,7 @@ index 0000000000..57455fa131
 +  sys.exit(main())
 diff --git a/tools/ohos/cxx20-smoke.cc b/tools/ohos/cxx20-smoke.cc
 new file mode 100644
-index 0000000000..d5dfcca724
+index 0000000000000000000000000000000000000000..d5dfcca72497745a3c64aa8d3a4366ecb6ef3bbc
 --- /dev/null
 +++ b/tools/ohos/cxx20-smoke.cc
 @@ -0,0 +1,34 @@
@@ -2807,7 +2879,7 @@ index 0000000000..d5dfcca724
 +}
 diff --git a/tools/ohos/node-test-wrapper.py b/tools/ohos/node-test-wrapper.py
 new file mode 100755
-index 0000000000..ee2e693c06
+index 0000000000000000000000000000000000000000..ee2e693c06901d711eacd6c8d9fd8552a413183e
 --- /dev/null
 +++ b/tools/ohos/node-test-wrapper.py
 @@ -0,0 +1,230 @@
@@ -3043,7 +3115,7 @@ index 0000000000..ee2e693c06
 +    raise SystemExit(125)
 diff --git a/tools/ohos/pseudo-tty.c b/tools/ohos/pseudo-tty.c
 new file mode 100644
-index 0000000000..ef0baff72f
+index 0000000000000000000000000000000000000000..ef0baff72f410f15c8f9a53f4db902ca95b27644
 --- /dev/null
 +++ b/tools/ohos/pseudo-tty.c
 @@ -0,0 +1,170 @@
@@ -3219,7 +3291,7 @@ index 0000000000..ef0baff72f
 +}
 diff --git a/tools/ohos/rlimit-exec.c b/tools/ohos/rlimit-exec.c
 new file mode 100644
-index 0000000000..cc53a6f24c
+index 0000000000000000000000000000000000000000..cc53a6f24cc2ef128064e114275fe50b6307abd3
 --- /dev/null
 +++ b/tools/ohos/rlimit-exec.c
 @@ -0,0 +1,52 @@
@@ -3277,7 +3349,7 @@ index 0000000000..cc53a6f24c
 +}
 diff --git a/tools/ohos/stty.c b/tools/ohos/stty.c
 new file mode 100644
-index 0000000000..60949a2a1d
+index 0000000000000000000000000000000000000000..60949a2a1de3ee11d626d8888223d885b066c733
 --- /dev/null
 +++ b/tools/ohos/stty.c
 @@ -0,0 +1,14 @@
@@ -3296,7 +3368,7 @@ index 0000000000..60949a2a1d
 +  return 0;
 +}
 diff --git a/tools/pseudo-tty.py b/tools/pseudo-tty.py
-index 5ce9025050..2aa61217a0 100755
+index 5ce90250506c20d41ccdd29a5ecbfbbb55b1ed5d..2aa61217a03bdcb39bfe94ce65df1598aeaad076 100755
 --- a/tools/pseudo-tty.py
 +++ b/tools/pseudo-tty.py
 @@ -56,6 +56,9 @@ if __name__ == '__main__':
@@ -3310,10 +3382,10 @@ index 5ce9025050..2aa61217a0 100755
    # doesn't work on platforms like AIX and Linux. I checked Linux's tty
    # driver and it's a no-op, the driver is just oblivious to the flag.
 diff --git a/tools/test.py b/tools/test.py
-index 1495182fcc..67599b85db 100755
+index 58217f1d11c549493a01b84213f2da804da2e834..0a0edae27f04d9daad7a58f74f282fd8d3303c2b 100755
 --- a/tools/test.py
 +++ b/tools/test.py
-@@ -1440,6 +1440,9 @@ def BuildOptions():
+@@ -1449,6 +1449,9 @@ def BuildOptions():
    result.add_argument("--no-suppress-dialogs", help="Display Windows dialogs for crashing tests",
          dest="suppress_dialogs", action="store_false")
    result.add_argument("--shell", help="Path to node executable", default=None)
@@ -3323,7 +3395,7 @@ index 1495182fcc..67599b85db 100755
    result.add_argument("--store-unexpected-output",
        help="Store the temporary JS files from tests that fails",
        dest="store_unexpected_output", default=True, action="store_true")
-@@ -1740,7 +1743,7 @@ def Main():
+@@ -1748,7 +1751,7 @@ def Main():
          continue
        env = {
          'mode': mode,
@@ -3333,10 +3405,10 @@ index 1495182fcc..67599b85db 100755
          'type': get_env_type(vm, options.type, context),
          'asan': get_asan_state(vm, context),
 diff --git a/tools/v8_gypfiles/v8.gyp b/tools/v8_gypfiles/v8.gyp
-index 370001847e..f1594316d0 100644
+index f654365ad2e6e4a91f64a580689f39ec33a25d73..1b54bcecd44099dc3e6a93ec791ef44f8d083824 100644
 --- a/tools/v8_gypfiles/v8.gyp
 +++ b/tools/v8_gypfiles/v8.gyp
-@@ -451,6 +451,14 @@
+@@ -440,6 +440,14 @@
            ],
            'process_outputs_as_sources': 1,
            'conditions': [
@@ -3351,13 +3423,14 @@ index 370001847e..f1594316d0 100644
              ['v8_random_seed', {
                'variables': {
                  'mksnapshot_flags': ['--random-seed', '<(v8_random_seed)'],
-@@ -1823,6 +1831,9 @@
-       'type': 'executable',
-       'dependencies': [
-         'torque_base',
-+        # Link order matters for GNU ld: v8_libbase references absl::Mutex,
-+        # so abseil must follow v8_libbase (OHOS 32-bit Linux host tools).
-+        'v8_libbase',
-         'abseil.gyp:abseil',
-         # "build/win:default_exe_manifest",
+@@ -1950,7 +1958,9 @@
+           },
+         }],
+         ['node_shared_abseil=="false"', {
+-          'dependencies': ['abseil.gyp:abseil'],
++          # Link order matters for GNU ld: v8_libbase references absl::Mutex,
++          # so abseil must follow v8_libbase (OHOS 32-bit Linux host tools).
++          'dependencies': ['v8_libbase', 'abseil.gyp:abseil'],
+         }],
        ],
+       'defines!': [

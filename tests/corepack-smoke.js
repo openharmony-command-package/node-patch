@@ -5,7 +5,14 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
-assert.equal(execFileSync('corepack', ['--version'], { encoding: 'utf8' }).trim(), '0.36.0');
+const manifestPath = path.resolve(__dirname, '../manifest.json');
+const manifest = fs.existsSync(manifestPath)
+  ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+  : null;
+const expectedVersion = process.env.OHOS_EXPECTED_COREPACK_VERSION ||
+  (manifest && manifest.node ? manifest.node.corepack_version : null) ||
+  '0.36.0';
+assert.equal(execFileSync('corepack', ['--version'], { encoding: 'utf8' }).trim(), expectedVersion);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ohos-corepack-'));
 const shims = path.join(root, 'shims');
 fs.mkdirSync(shims);
@@ -31,7 +38,7 @@ try {
   }
   execFileSync('corepack', ['disable', '--install-directory', shims, 'npm', 'pnpm', 'yarn']);
   assert.deepEqual(fs.readdirSync(shims), []);
-  console.log(JSON.stringify({ component: 'corepack', status: 'passed', version: '0.36.0',
+  console.log(JSON.stringify({ component: 'corepack', status: 'passed', version: expectedVersion,
     commands, scope: 'CLI, enable/disable and executable offline shims' }));
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
